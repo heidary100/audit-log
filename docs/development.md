@@ -1,0 +1,196 @@
+# Local Development and Repository Conventions
+
+Status: **[PROPOSED]** — Phase 1.5 revision with Phase 1.6 audit follow-ups
+(2026-12-05). Applies from the documentation phase onward.
+
+## 1. Repository conventions
+
+- **Branching:** local branches exist as `develop` and `master`; both point
+  at the initial commit and neither has an upstream. No branch creation,
+  deletion, or switching happens without developer approval. Pushing is
+  currently not permitted at all.
+- **Commits:** nothing is committed without explicit developer approval.
+  When committing is allowed, use conventional commit messages
+  (`docs: …`, `feat: …`, `fix: …`) — this convention is proposed.
+- **Approval workflow:** the developer reviews and approves all
+  implementation decisions. Documents mark their status
+  (`[PROPOSED]`/`[OPEN]`/`[BRIEF]`/`[INFERRED]`) and decisions are recorded
+  as ADRs before code relies on them.
+- **Secrets:** `.env` is git-ignored; `.env.example` contains names and safe
+  placeholders only. No real URLs, realms, or credentials in the repository.
+- **Docs:** the JSON Schema and OpenAPI files are canonical contracts;
+  prose explains them. Keep docs concise; update affected documents and ADRs
+  in the same change that alters a decision.
+
+## 2. Local environment plan (next phases)
+
+Proposed isolated environment via Docker Compose:
+
+| Service | Image | Host port | Rationale |
+|---|---|---|---|
+| PostgreSQL | `postgres:18.7` (**proposed** in §3, pending owner approval; PostgreSQL 17+ provides `transaction_timeout`, required for the visibility horizon in [api.md §4](api.md)) | `5433` | `5432` is occupied by an unrelated container |
+| RabbitMQ | `rabbitmq:4.4.1-management` (**proposed** in §3, pending owner approval; ≥ 4.3 required for quorum-queue `nack` semantics in [messaging.md §6](messaging.md)) | `5672` / `15672` | Currently free on this machine |
+| Service | to be built | `3100` | `3000` is occupied by an unrelated container |
+
+Rules:
+
+- **Never** use the unrelated local database, Redis, or containers for this
+  project.
+- Own Docker network and named volumes; own database and credentials.
+- Compose health checks for the database and broker; the service waits for
+  healthy dependencies.
+- The demo may define a development-only Keycloak realm; if so it is
+  clearly labeled development-only and never used in production.
+
+### 2.1 Quorum queue configuration for development vs. production
+
+- By default, declaring a RabbitMQ quorum queue requests an initial group size
+  of 3 members (`x-quorum-initial-group-size = 3`), which requires at least 2
+  online RabbitMQ nodes at declaration time and cannot be satisfied by a
+  single-node local development broker.
+- **Development-only setting:** for the single-node local Docker Compose
+  broker, `audit.events.ingest` and `audit.events.dlq` are declared with
+  `x-quorum-initial-group-size = 1`.
+- **No fault tolerance in development:** a one-member quorum queue provides
+  **no node-failure tolerance** and exists solely to exercise quorum-queue
+  delivery-count, poison-message, and dead-letter semantics on a single local
+  container.
+- **Production requirement:** production deployments must use a suitably sized
+  multi-node RabbitMQ cluster and an appropriate odd quorum group size —
+  normally **3 members** for a 3-node deployment.
+- **Safety guard:** the development setting (`x-quorum-initial-group-size = 1`)
+  must **never** silently become a production default. Queue declaration or
+  provisioning configuration must default to an odd multi-node group size
+  (3) and permit `1` only when an explicit local-development override is set.
+
+## 3. Toolchain (proposed baseline pending owner approval)
+
+The following versions are a **proposed baseline pending owner approval**. No
+package manifests, lockfiles, Dockerfiles, Compose files, or application code
+exist yet, and no toolchain components are installed in the repository until
+Phase 2 is approved.
+
+| Component | Proposed baseline (pending owner approval) | Compatibility rationale and lifecycle notes |
+|---|---|---|
+| Node.js | **24 (Maintenance LTS)** (host currently has `v24.21.0`) | Node.js 24 entered **Maintenance LTS** in October 2026 — it is no longer Active LTS (Node.js 26 is). Kept as the proposed baseline because **Prisma ORM 7 explicitly documents Node.js 24 support** (`^24.0.0`) and tests Active and Maintenance LTS lines. |
+| pnpm | **12.17.0** (proposed exact package-manager pin; recorded via `packageManager` in `package.json` at scaffolding) | Exact patch pin makes installs reproducible regardless of the host's installed pnpm (host currently has 12.25.1); deterministic lockfile resolution and strict dependency isolation. |
+| TypeScript | **6.0.3** (proposed exact compiler pin) | Current 6.x stable; satisfies the `@nestjs/schematics` v12 peer requirement (`typescript ^6.0.0`); compiled with `strict: true`. |
+| NestJS | **Current compatible stable release** (`@nestjs/*` 12.x stable) | Current stable major line (12.6.x at the time of writing); NestJS 12 applications run on Node.js 24 (Node 20.19+ required); `@nestjs/schematics` v12 requires **TypeScript 6** as a peer dependency; supports the modular monolith architecture (ADR-0001). |
+| Prisma ORM | **7.x stable** | Current stable major line supporting Node.js 24 LTS and PostgreSQL 18; used for typed queries and schema management alongside raw SQL migrations for partial unique indexes, check constraints, and role grants (ADR-0002). |
+| PostgreSQL | **18.7** | Current stable PostgreSQL 18 release; includes `transaction_timeout` (introduced in PostgreSQL 17), which is required to bound maximum ingestion transaction duration below `INGEST_VISIBILITY_LAG_SECONDS` (§4.1, [api.md §4](api.md)). |
+| RabbitMQ | **4.4.1** | Current 4.4.x release (≥ 4.3 required so `basic.nack(requeue=true)` does not increment quorum-queue `delivery-count` during dependency-outage pauses; [messaging.md §6](messaging.md)). **Support-window requirement:** RabbitMQ community releases have a relatively short support lifecycle; operations must schedule an upgrade review before RabbitMQ 4.4 community support ends. |
+| Keycloak | **[OPEN]** until the authentication integration milestone (Phase 5) | Keycloak server/adapter version, realm, client, and role configuration remain open until Phase 5 ([mvp-scope.md O7](mvp-scope.md)). |
+
+Additional toolchain rules:
+
+- TypeScript 6.0.3 in strict mode (`strict: true`) — required by the
+  `@nestjs/schematics` v12 peer dependency (`typescript ^6.0.0`); strict
+  checking is preserved (also the `nest new` default).
+- `engines` and `packageManager` fields are pinned in `package.json` when
+  Phase 2 scaffolding is approved.
+- No global CLI requirements (Nest CLI and Prisma CLI will be local dev
+  dependencies).
+- **Nest CLI runtime requirement:** NestJS 12 applications run on Node.js 24;
+  however, the Nest CLI's generators (`nest new`, `nest generate`) require
+  Node.js 22.22.3+, 24.15+, or 26+. The existing host runtime (Node.js
+  24.21.0) satisfies this requirement.
+- **Module format:** ESM (`"type": "module"` in `package.json`) with a
+  TypeScript **NodeNext-compatible** configuration (`module` /
+  `moduleResolution` = `nodenext`, explicit `.js` extensions on relative
+  imports).
+- **Test runner:** **Vitest**. NestJS 12's `nest new` default is ESM with
+  Vitest (CommonJS selects Jest). ESM is also Prisma 7's documented setup —
+  its docs require `"type": "module"` in `package.json`. This aligns the
+  Phase 2 foundation with both defaults. ESM is the **recommended** choice
+  for this new project, **not** the only module format NestJS supports.
+
+## 4. Testing strategy (outline, for later phases)
+
+- **Unit:** validation, redaction, dedupe, query filters (Vitest; see §3).
+- **Integration:** ingest → store → query against a disposable PostgreSQL
+  instance, including the required concurrent-transaction incremental
+  pagination test (§4.1).
+- **Contract:** in CI, compile the event schema with Ajv (draft 2020-12,
+  `strict: true`, formats asserted) and run positive/negative fixtures; lint
+  the OpenAPI file with Redocly using a committed `redocly.yaml` that extends
+  `recommended` and sets `no-invalid-media-type-examples` and
+  `no-invalid-schema-examples` to severity `error` with
+  `allowAdditionalProperties: true` (the default option injects closed-object
+  checks into `if`/`then` branches and yields false positives; the default
+  severity is only `warn`, so real example errors would not fail CI); always
+  pass the config explicitly (Redocly silently auto-discovers a
+  `redocly.yaml` in the working directory); bundle the contract and lint the
+  bundle; run cross-contract checks. **Source-based parameter-reference rule:**
+  the cross-contract check that verifies query/path parameters reference
+  `./event.v1.schema.json#/$defs/…` (and that `AuditEventV1` references
+  `./event.v1.schema.json` rather than duplicating definitions) must inspect
+  the **unbundled OpenAPI source (`openapi.v1.yaml`)**, never the serialized
+  bundle output (bundling rewrites external `$ref` targets into internal
+  `#/components/schemas/…` pointers). Do not add an `$id` to the event schema
+  without re-running the bundle check — a placeholder `$id` broke the bundle
+  in Phase 1.5. The Phase 1.5 suite (docs/reviews/phase-1.5-resolution.md §6) is
+  the starting point. YAML/JSON parsing alone is not validation.
+- **E2E (demo):** acceptance criteria AC-01…AC-16 from
+  [mvp-scope.md](mvp-scope.md).
+
+### 4.1 Required Phase 2/ingestion verification test: incremental pagination under concurrent transactions
+
+To validate that `order=receivedAt.asc` incremental traversal cannot
+permanently miss events when concurrent ingestion transactions commit out of
+`receivedAt` order ([api.md §4](api.md)), the automated test suite must
+include an integration test against live PostgreSQL (≥ 17; proposed 18.7)
+that executes the following sequence against the real implementation:
+
+1. **Begin** an ingestion database transaction (`T1`).
+2. **Insert** an audit event inside `T1` so that its `receivedAt` timestamp
+   (`t_event`) is assigned from the database clock inside `T1`.
+3. **Hold `T1` open** (uncommitted) while a later event commits at
+   `t_later > t_event` (or while wall-clock time advances).
+4. **Advance the query watermark / poll `GET /v1/events?order=receivedAt.asc`**
+   to a point where the query evaluation timestamp is beyond `t_event`.
+5. **Commit `T1`** (within the database-enforced `transaction_timeout`).
+6. **Verify** that an incremental reader resuming from the cursor returned in
+   step 4 **cannot permanently miss** the event from `T1`: because the query
+   applies the server's visibility horizon
+   (`receivedAt ≤ now − INGEST_VISIBILITY_LAG_SECONDS`) and
+   `INGEST_VISIBILITY_LAG_SECONDS` strictly exceeds the enforced PostgreSQL
+   `transaction_timeout` (requiring PostgreSQL 17+), step 4 did not advance the
+   reader's cursor past `t_event` while `T1` was still uncommitted, and a
+   subsequent poll after the visibility horizon passes `t_event` returns the
+   event from `T1` exactly once. (Conversely, verify that if an ingestion
+   transaction is held open longer than `transaction_timeout`, PostgreSQL
+   aborts it so it can never commit behind an already-advanced watermark.)
+
+This test must validate the live query and transaction-timeout implementation,
+not merely restate the intended guarantee.
+
+## 5. Definition of done (documentation phase)
+
+- Every deliverable document exists and cross-references correctly.
+- No secrets, no invented company environments.
+- The JSON Schema compiles under Ajv 2020-12 strict mode; embedded examples
+  validate; negative fixtures fail at the intended location.
+- The OpenAPI document passes Redocly lint with zero errors, bundles with
+  every external `$ref` resolved, and the bundle lints with zero errors.
+- Cross-contract checks pass (source-based check that filters reference
+  event-schema definitions in `openapi.v1.yaml`; examples and component
+  schemas validate under Ajv independently of Redocly).
+  (Phase 1 used "parses as valid YAML" as its criterion, which missed six
+  OpenAPI 3.1 errors — see the Phase 1.5 report.)
+- ADRs exist for every major architecture choice.
+- Proposed vs. confirmed vs. open status is explicit everywhere.
+
+## 6. Phase map
+
+| Phase | Content |
+|---|---|
+| 1 | Architecture baseline and documentation |
+| 1.5 | Semantic review resolution ([report](reviews/phase-1.5-resolution.md)) |
+| 2 | Scaffolding: NestJS app, toolchain pins, Compose environment, CI skeleton (requires approval) |
+| 3 | Data foundation: Prisma schema, migration, indexes |
+| 4 | Ingestion slice: RabbitMQ consumer, validation, redaction, dedupe |
+| 5 | Query slice: REST API, Keycloak auth, pagination |
+| 6 | Batch semantics and simulated auth events |
+| 7 | Hardening, metrics, tests, docs refresh |
+
+Phases 2+ are proposals; the developer decides scope and order.

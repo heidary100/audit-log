@@ -1,0 +1,142 @@
+# REST API Design
+
+Status: **[PROPOSED]** — Phase 1.5 revision with Phase 1.6 audit follow-ups
+(2026-12-05). Canonical contract:
+[`schemas/openapi.v1.yaml`](schemas/openapi.v1.yaml) (OpenAPI 3.1, JSON
+Schema 2020-12 dialect), which references
+[`schemas/event.v1.schema.json`](schemas/event.v1.schema.json) for the event
+and for every filter that corresponds to an event field.
+
+## 1. Scope
+
+- The **read path** for internal products and authorized users. Ingestion
+  is RabbitMQ-only; a REST ingestion endpoint is **[OPEN]**.
+- Read-only. Versioned under `/v1`; operational endpoints are unversioned.
+- Authentication: Keycloak bearer token (OIDC). Authorization: audit-read
+  role (placeholder `audit.read`; real names and claim placement **[OPEN]**).
+- Whether a caller may read only its own product's events is an **[OPEN]
+  organizational decision**; if adopted, scoping uses the trusted
+  `producerId`, never the body's `source.product`.
+
+## 2. Endpoints
+
+| Method & path | Purpose | Auth |
+|---|---|---|
+| `GET /v1/events` | Query stored events (filters, ordering, cursor) | Keycloak |
+| `GET /v1/events/{eventId}` | One stored event | Keycloak |
+| `GET /v1/producers/{producerId}/batches/{batchId}` | Derived batch result | Keycloak |
+| `GET /health/live` | Liveness: process responsive; no dependency checks | none |
+| `GET /health/ready` | Readiness: PostgreSQL reachable | none |
+| `GET /metrics` | Prometheus exposition | none — monitoring network only |
+
+The server URL carries no version (`https://audit.example.invalid`), so the
+health and metrics paths are exactly as listed.
+
+**Readiness** deliberately ignores the broker: a broker outage must not take
+the read API out of service. Consumer and broker state are exposed as
+metrics (`audit_ingest_paused`, …).
+
+## 3. Stored-event envelope
+
+```json
+{
+  "receivedAt": "2026-12-05T10:05:33.902Z",
+  "producerId": "admin-console",
+  "redactionApplied": true,
+  "redactedPaths": ["/change/after/apiKey"],
+  "event": { "…": "the canonical event (event.v1.schema.json)" }
+}
+```
+
+- Server-owned metadata stays **outside** `event`.
+- `event` is the service's validated, UTC-normalized, redacted
+  representation — **not** a byte-for-byte copy of the original payload.
+- `redactedPaths` are RFC 6901 JSON Pointers relative to `event`
+  (unambiguous for keys containing dots); `redactionApplied` is true exactly
+  when the list is non-empty.
+- The internal storage id is not exposed; `eventId` is the public
+  identifier.
+
+## 4. `GET /v1/events`
+
+| Parameter | Meaning |
+|---|---|
+| `order` | `occurredAt.desc` (default) or `receivedAt.asc` |
+| `from`, `to` | Inclusive bounds on `event.occurredAt` |
+| `receivedFrom`, `receivedTo` | Inclusive bounds on `receivedAt` |
+| `category`, `action`, `outcome` | Event enums |
+| `producerId` | Trusted producer identity |
+| `sourceProduct`, `sourceEnvironment` | Claimed source (filter only) |
+| `actorType`, `actorId` | Actor filters |
+| `actorIdentifier` | Exact match; for `UNRESOLVED` actors matched via keyed HMAC ([security.md §5](security.md)) |
+| `entityType`, `entityId` | Entity filters |
+| `batchId` | All stored items of a batch (across producers unless `producerId` is also given) |
+| `requestId`, `correlationId` | Trace-back |
+| `limit` | 1–200, default 50 |
+| `cursor` | Opaque; bound to the ordering and filters it was issued for |
+
+**Ordering and completeness:**
+
+- `occurredAt.desc` — for search and display. Because `occurredAt` is
+  producer time, an event that arrives late can be inserted "behind" a
+  consumer that is paging; **do not use it for incremental traversal**.
+- `receivedAt.asc` — for incremental traversal ("everything since my last
+  cursor"). Ties are broken by the internal unique id. Results include only
+  rows with `receivedAt ≤ now − INGEST_VISIBILITY_LAG_SECONDS`; the lag must
+  strictly exceed the enforced maximum ingestion transaction duration, so no
+  row can later commit with a `receivedAt` behind an already-returned cursor
+  position. The maximum transaction duration is enforced with PostgreSQL
+  `transaction_timeout` (**PostgreSQL 17 or newer required**), not merely a
+  statement timeout. The trade-off is that the newest events become visible in
+  this ordering after the lag ([development.md §4.1](development.md)).
+
+Response: `{ "items": [StoredEvent…], "nextCursor": "…" | null }`.
+
+## 5. `GET /v1/producers/{producerId}/batches/{batchId}`
+
+Derived at request time from stored items and attributed ingestion
+rejections — no stored summary ([data-model.md §4](data-model.md)). Status
+`IN_PROGRESS` / `INCOMPLETE` / `COMPLETE` / `INTEGRITY_ERROR`;
+`overallOutcome` (`SUCCESS` / `PARTIAL` / `FAILURE`) is non-null **only** for
+`COMPLETE`. Batches of different producers are never merged. `404` when the
+batch has neither items nor attributed rejections in hot storage.
+
+A rejection whose `batchId` could not be recovered (e.g. an unparseable body)
+is not attributed to any batch and does not by itself make a batch
+`INTEGRITY_ERROR`; the affected batch may remain `INCOMPLETE`
+([data-model.md §4](data-model.md), [event-contract.md §6](event-contract.md)).
+
+## 6. Errors
+
+RFC 9457 problem details, media type `application/problem+json`:
+
+```json
+{ "type": "about:blank", "title": "Bad Request", "status": 400, "detail": "sanitized explanation" }
+```
+
+| Status | When |
+|---|---|
+| 400 | Invalid parameter, malformed UUID, cursor reused with other ordering/filters |
+| 401 | Missing/invalid/expired token (`WWW-Authenticate` header) |
+| 403 | Authenticated but lacking the audit-read role |
+| 404 | Resource not in hot storage |
+| 429 | Rate limited (`Retry-After`); limits set during implementation |
+| 5xx (`default`) | Unexpected error or unavailable dependency |
+
+There is no `422`: all request validation failures on these GET endpoints
+are `400`.
+
+## 7. Compatibility rules for clients
+
+Responses may gain properties and enumerations may gain values in
+backward-compatible releases; clients must ignore unknown properties and
+tolerate unknown enum values.
+
+## 8. Open questions
+
+1. REST ingestion endpoint (`POST /v1/events`) for producers without broker
+   access.
+2. Search over archived data.
+3. Product-level read scoping and auditing of reads (organizational).
+4. Keycloak realm, client, role names and claim placement.
+5. Rate-limit values.

@@ -1,0 +1,556 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AuditEventV1",
+  "description": "Canonical, language-independent contract for administrative audit events, major version 1. One file per major version; the supported minor versions are listed in $defs/schemaVersion (see docs/event-contract.md §7 for the evolution and rollout policy). Transport-agnostic: no RabbitMQ, NestJS or Prisma concepts. Server-owned data (receipt time, trusted producer identity, redaction record) is NOT part of this contract; it lives in the stored-event envelope defined in openapi.v1.yaml. Unknown properties are rejected at every level (additionalProperties: false) so that unreviewed fields cannot carry unredacted data into storage. No $id is declared yet: a placeholder $id changes the base URI of every embedded reference and breaks single-file OpenAPI bundling (docs/reviews/phase-1.5-resolution.md, F-24); the canonical $id is assigned by operations at publication time, and bundling must be re-verified then.",
+  "$comment": "Rules this schema cannot express and that the service enforces as semantic validation: (1) batch.sequence < batch.total; (2) the event's source.product must be authorised for the broker-authenticated producer identity; (3) eventId uniqueness and content-conflict detection; (4) uniqueness of (producerId, batch.batchId, batch.sequence); (5) payload byte-size and JSON nesting-depth limits. See docs/event-contract.md §8.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "eventId",
+    "occurredAt",
+    "source",
+    "category",
+    "action",
+    "outcome",
+    "actor"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "$ref": "#/$defs/schemaVersion"
+    },
+    "eventId": {
+      "$ref": "#/$defs/uuid",
+      "description": "Globally unique, producer-generated event identifier and the idempotency key. Canonical lowercase hyphenated form only, so that one UUID has exactly one textual representation. The service stores each eventId at most once; a redelivery with identical content is an idempotent duplicate, a reuse with different content is an integrity incident. UUID v4 or v7 recommended."
+    },
+    "occurredAt": {
+      "$ref": "#/$defs/timestamp",
+      "description": "When the audited operation happened, per the producer's clock. RFC 3339 with an explicit offset; `Z` is recommended. The service normalises it to UTC. Used for business chronology, filtering and display only — never for retention (the lifecycle anchor is the server-side receivedAt)."
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "category": {
+      "$ref": "#/$defs/category"
+    },
+    "action": {
+      "$ref": "#/$defs/action"
+    },
+    "outcome": {
+      "$ref": "#/$defs/outcome"
+    },
+    "actor": {
+      "$ref": "#/$defs/actor"
+    },
+    "entity": {
+      "anyOf": [
+        { "$ref": "#/$defs/entity" },
+        { "type": "null" }
+      ],
+      "description": "Target business object. Required (non-null) for ENTITY events; must be null or absent for AUTHENTICATION events."
+    },
+    "change": {
+      "anyOf": [
+        { "$ref": "#/$defs/change" },
+        { "type": "null" }
+      ],
+      "description": "Before/after snapshots and/or the attempted change. Must be null or absent for AUTHENTICATION events."
+    },
+    "error": {
+      "anyOf": [
+        { "$ref": "#/$defs/error" },
+        { "type": "null" }
+      ],
+      "description": "Sanitized failure details. Must be null or absent when outcome is SUCCESS; recommended when outcome is FAILURE."
+    },
+    "context": {
+      "$ref": "#/$defs/context"
+    },
+    "batch": {
+      "anyOf": [
+        { "$ref": "#/$defs/batch" },
+        { "type": "null" }
+      ],
+      "description": "Bulk-operation metadata. Present when the event is one item of a batch; null or absent otherwise."
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Producer-specific extension data. Free-form by design and therefore subject to key-based redaction (docs/security.md §4). Must not be used to carry fields that belong in the contract."
+    }
+  },
+  "allOf": [
+    {
+      "$comment": "ENTITY events: entity actions only, and the entity must be described (its id may still be null).",
+      "if": {
+        "properties": { "category": { "const": "ENTITY" } },
+        "required": ["category"]
+      },
+      "then": {
+        "required": ["entity"],
+        "properties": {
+          "action": { "enum": ["CREATE", "UPDATE", "DELETE"] },
+          "entity": { "$ref": "#/$defs/entity" }
+        }
+      }
+    },
+    {
+      "$comment": "AUTHENTICATION events: login/logout only, never an entity or change snapshots (FR-04).",
+      "if": {
+        "properties": { "category": { "const": "AUTHENTICATION" } },
+        "required": ["category"]
+      },
+      "then": {
+        "properties": {
+          "action": { "enum": ["LOGIN", "LOGOUT"] },
+          "entity": { "type": "null" },
+          "change": { "type": "null" }
+        }
+      }
+    },
+    {
+      "$comment": "A successful operation carries no error.",
+      "if": {
+        "properties": { "outcome": { "const": "SUCCESS" } },
+        "required": ["outcome"]
+      },
+      "then": {
+        "properties": { "error": { "type": "null" } }
+      }
+    },
+    {
+      "$comment": "A successful authentication establishes identity, so its actor cannot be UNRESOLVED. A failed login keeps the actor UNRESOLVED unless identity was genuinely established.",
+      "if": {
+        "properties": {
+          "category": { "const": "AUTHENTICATION" },
+          "outcome": { "const": "SUCCESS" }
+        },
+        "required": ["category", "outcome"]
+      },
+      "then": {
+        "properties": {
+          "actor": {
+            "type": "object",
+            "properties": { "type": { "enum": ["USER", "SERVICE"] } }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "schemaVersion": {
+      "type": "string",
+      "enum": ["1.0"],
+      "description": "Contract version the producer built this event against: 'MAJOR.MINOR'. This list is the set of minor versions of major 1 that this schema file (and therefore the service) supports. A message declaring any other version fails closed: it is rejected, never stored as a valid event. Adding a minor version adds its value here together with a conditional rule that forbids its new fields on events declaring an older minor (docs/event-contract.md §7)."
+    },
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "description": "UUID in canonical lowercase 8-4-4-4-12 form. The pattern is normative: `format: uuid` alone also admits uppercase and `urn:uuid:` forms, which would give one identifier several spellings and defeat string-equality deduplication."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 40,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "RFC 3339 date-time with a mandatory `T` separator and explicit offset. The service normalises to UTC (`Z`); sub-microsecond digits are dropped on storage because PostgreSQL timestamptz has microsecond resolution."
+    },
+    "product": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+      "description": "Stable identifier of a product, lowercase kebab-case (e.g. 'admin-console')."
+    },
+    "environment": {
+      "type": "string",
+      "enum": ["production", "staging", "development"],
+      "description": "Environment the event was produced in. The environment taxonomy is an open organizational question (docs/mvp-scope.md); adding a value is a minor version."
+    },
+    "category": {
+      "type": "string",
+      "enum": ["ENTITY", "AUTHENTICATION"],
+      "description": "Broad event class. AUTHENTICATION events (LOGIN/LOGOUT) have no entity and no change."
+    },
+    "action": {
+      "type": "string",
+      "enum": ["CREATE", "UPDATE", "DELETE", "LOGIN", "LOGOUT"],
+      "description": "Concrete action performed or attempted. Constrained by category."
+    },
+    "outcome": {
+      "type": "string",
+      "enum": ["SUCCESS", "FAILURE"],
+      "description": "Result of this single operation. Always binary: partial success exists only as a derived batch result, never on an event."
+    },
+    "actorType": {
+      "type": "string",
+      "enum": ["USER", "SERVICE", "UNRESOLVED"],
+      "description": "USER or SERVICE: identity established, `id` required. UNRESOLVED: identity not established (e.g. failed login), `id` must be null or absent."
+    },
+    "actorId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "Stable actor identifier (IdP subject or service-account id). Never a secret."
+    },
+    "actorIdentifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "Claimed or attempted identity (username, client id). For UNRESOLVED actors the service does not store this value in plaintext (docs/security.md §5)."
+    },
+    "entityType": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+      "description": "Entity kind within the source product (e.g. 'user', 'role', 'order')."
+    },
+    "entityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "description": "Entity identifier within the source product."
+    },
+    "traceRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Request, correlation or trace identifier."
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["product", "environment"],
+      "description": "Originating product and environment AS CLAIMED by the producer. Not proof of identity: the service cross-checks `product` against the broker-authenticated producer identity and records that identity separately (producerId).",
+      "properties": {
+        "product": { "$ref": "#/$defs/product" },
+        "environment": { "$ref": "#/$defs/environment" }
+      }
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "description": "Who performed or attempted the operation. Recorded as a claim for audit purposes; never used for authorization.",
+      "properties": {
+        "type": { "$ref": "#/$defs/actorType" },
+        "id": {
+          "anyOf": [
+            { "$ref": "#/$defs/actorId" },
+            { "type": "null" }
+          ]
+        },
+        "identifier": { "$ref": "#/$defs/actorIdentifier" },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Human-readable name, display only."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "type": { "enum": ["USER", "SERVICE"] } },
+            "required": ["type"]
+          },
+          "then": {
+            "required": ["id"],
+            "properties": { "id": { "type": "string" } }
+          }
+        },
+        {
+          "if": {
+            "properties": { "type": { "const": "UNRESOLVED" } },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": { "id": { "type": "null" } }
+          }
+        }
+      ]
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "$ref": "#/$defs/entityType" },
+        "id": {
+          "anyOf": [
+            { "$ref": "#/$defs/entityId" },
+            { "type": "null" }
+          ],
+          "description": "Null when the entity has no identifier (e.g. a failed CREATE)."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Human-readable label, display only; never an identifier."
+        }
+      }
+    },
+    "change": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Snapshots are free-form objects and are subject to key-based redaction (values under sensitive keys are masked).",
+      "properties": {
+        "before": {
+          "type": ["object", "null"],
+          "description": "State before the operation. Null for CREATE or when unavailable."
+        },
+        "after": {
+          "type": ["object", "null"],
+          "description": "State after the operation. Null for DELETE, for most failures, or when unavailable."
+        },
+        "attempted": {
+          "type": ["object", "null"],
+          "description": "The change that was attempted; mainly for FAILURE events."
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "description": "Stable, machine-readable error code in UPPER_SNAKE_CASE (e.g. 'AUTH_INVALID_CREDENTIALS', 'BATCH_ABORTED')."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Sanitized human-readable message. Longer messages are rejected, never truncated. MUST NOT contain secrets, tokens, stack traces or unmasked sensitive values; the service does not scan message text."
+        }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Request and correlation context for tracing an event back to its originating operation.",
+      "properties": {
+        "requestId": { "$ref": "#/$defs/traceRef" },
+        "correlationId": { "$ref": "#/$defs/traceRef" },
+        "traceId": { "$ref": "#/$defs/traceRef" },
+        "ipAddress": {
+          "type": "string",
+          "maxLength": 45,
+          "anyOf": [
+            { "format": "ipv4" },
+            { "format": "ipv6" }
+          ],
+          "description": "Source IP of the originating request (IPv4 or IPv6 literal). Personal data."
+        },
+        "userAgent": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "User-agent string of the originating client. Personal data."
+        }
+      }
+    },
+    "batch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["batchId", "sequence", "total"],
+      "description": "Every item of a bulk operation — successful or failed — emits exactly one event carrying the same batchId and total and a distinct sequence. The batch result is derived from these events (docs/event-contract.md §6).",
+      "properties": {
+        "batchId": {
+          "$ref": "#/$defs/uuid",
+          "description": "Producer-generated UUID shared by all items of one bulk operation. Namespaced by the trusted producer identity: batches of different producers are never merged."
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Zero-based position of this item. Must be < total (semantic rule) and unique within (producerId, batchId)."
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of item events the producer will emit for this batch, counting failed items as well as successful ones. Must be identical on every item. Maximum batch size is an open organizational question."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schemaVersion": "1.0",
+      "eventId": "3f6e1c2a-9b2e-4a5c-8d1f-0e2a4b6c8d10",
+      "occurredAt": "2026-12-05T09:41:00.000Z",
+      "source": { "product": "admin-console", "environment": "production" },
+      "category": "AUTHENTICATION",
+      "action": "LOGIN",
+      "outcome": "SUCCESS",
+      "actor": {
+        "type": "USER",
+        "id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+        "identifier": "j.doe",
+        "displayName": "Jane Doe"
+      },
+      "entity": null,
+      "change": null,
+      "error": null,
+      "context": {
+        "requestId": "req-8f3c1",
+        "correlationId": "corr-77b1a",
+        "ipAddress": "203.0.113.10",
+        "userAgent": "AdminConsole/2.4"
+      },
+      "batch": null,
+      "metadata": { "authMethod": "password" }
+    },
+    {
+      "schemaVersion": "1.0",
+      "eventId": "7a1c4b8e-2d9f-4e6a-9c3b-5d7e8f9a0b1c",
+      "occurredAt": "2026-12-05T09:43:12.000Z",
+      "source": { "product": "admin-console", "environment": "production" },
+      "category": "AUTHENTICATION",
+      "action": "LOGIN",
+      "outcome": "FAILURE",
+      "actor": {
+        "type": "UNRESOLVED",
+        "id": null,
+        "identifier": "unknown.user"
+      },
+      "error": {
+        "code": "AUTH_INVALID_CREDENTIALS",
+        "message": "Invalid username or password."
+      },
+      "context": {
+        "ipAddress": "2001:db8::7",
+        "userAgent": "curl/8.5.0"
+      }
+    },
+    {
+      "schemaVersion": "1.0",
+      "eventId": "1d2e3f4a-5b6c-4d7e-8f90-a1b2c3d4e5f6",
+      "occurredAt": "2026-12-05T17:30:00+03:30",
+      "source": { "product": "admin-console", "environment": "production" },
+      "category": "AUTHENTICATION",
+      "action": "LOGOUT",
+      "outcome": "SUCCESS",
+      "actor": {
+        "type": "USER",
+        "id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+        "identifier": "j.doe"
+      },
+      "context": { "requestId": "req-a11f0" }
+    },
+    {
+      "schemaVersion": "1.0",
+      "eventId": "b4c3d2e1-f5a6-4b7c-8d9e-0a1b2c3d4e5f",
+      "occurredAt": "2026-12-05T09:50:00.000Z",
+      "source": { "product": "admin-console", "environment": "production" },
+      "category": "ENTITY",
+      "action": "CREATE",
+      "outcome": "SUCCESS",
+      "actor": {
+        "type": "USER",
+        "id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+        "identifier": "j.doe"
+      },
+      "entity": {
+        "type": "user",
+        "id": "c8a7b6d5-e4f3-42a1-b9c8-d7e6f5a4b3c2",
+        "label": "new.operator"
+      },
+      "change": {
+        "before": null,
+        "after": {
+          "username": "new.operator",
+          "roles": ["operator"],
+          "status": "active"
+        },
+        "attempted": null
+      },
+      "error": null,
+      "context": { "requestId": "req-41bd2", "correlationId": "corr-9a0c3" },
+      "batch": {
+        "batchId": "0f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a",
+        "sequence": 0,
+        "total": 3
+      },
+      "metadata": { "initiatedVia": "csv-import" }
+    },
+    {
+      "schemaVersion": "1.0",
+      "eventId": "c5d4e3f2-a6b7-4c8d-9e0f-1a2b3c4d5e6f",
+      "occurredAt": "2026-12-05T09:50:01.000Z",
+      "source": { "product": "admin-console", "environment": "production" },
+      "category": "ENTITY",
+      "action": "CREATE",
+      "outcome": "FAILURE",
+      "actor": {
+        "type": "USER",
+        "id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+        "identifier": "j.doe"
+      },
+      "entity": { "type": "user", "id": null },
+      "change": {
+        "attempted": { "username": "duplicate.name", "roles": ["operator"] }
+      },
+      "error": {
+        "code": "ENTITY_ALREADY_EXISTS",
+        "message": "A user with this username already exists."
+      },
+      "context": { "requestId": "req-41bd2", "correlationId": "corr-9a0c3" },
+      "batch": {
+        "batchId": "0f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a",
+        "sequence": 1,
+        "total": 3
+      },
+      "metadata": { "initiatedVia": "csv-import" }
+    },
+    {
+      "schemaVersion": "1.0",
+      "eventId": "e5d4c3b2-a6f7-4c8d-9e0b-1c2d3e4f5a6b",
+      "occurredAt": "2026-12-05T10:05:33.000Z",
+      "source": { "product": "admin-console", "environment": "staging" },
+      "category": "ENTITY",
+      "action": "UPDATE",
+      "outcome": "FAILURE",
+      "actor": {
+        "type": "USER",
+        "id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+        "identifier": "j.doe"
+      },
+      "entity": { "type": "role", "id": "role-42", "label": "Supervisor" },
+      "change": {
+        "before": null,
+        "after": null,
+        "attempted": { "permissions": ["read:all"] }
+      },
+      "error": {
+        "code": "PERMISSION_DENIED",
+        "message": "Actor is not allowed to modify this role."
+      },
+      "context": { "requestId": "req-c772e" },
+      "batch": null
+    },
+    {
+      "schemaVersion": "1.0",
+      "eventId": "f6a5b4c3-d2e1-4f0a-8b9c-7d6e5f4a3b2c",
+      "occurredAt": "2026-12-05T11:00:00Z",
+      "source": { "product": "billing-admin", "environment": "production" },
+      "category": "ENTITY",
+      "action": "DELETE",
+      "outcome": "SUCCESS",
+      "actor": {
+        "type": "SERVICE",
+        "id": "svc-billing-cleanup",
+        "identifier": "billing-cleanup-job"
+      },
+      "entity": { "type": "invoice-draft", "id": "INV-D-2291" },
+      "change": {
+        "before": { "status": "draft", "amountMinor": 125000, "currency": "EUR" },
+        "after": null
+      },
+      "context": { "correlationId": "corr-cleanup-20261205" }
+    }
+  ]
+}
