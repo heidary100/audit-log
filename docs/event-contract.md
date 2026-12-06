@@ -1,10 +1,13 @@
 # Event Taxonomy and Contract
 
-Status: **[PROPOSED]** — Phase 1.5 revision with Phase 1.6 audit follow-ups
-(2026-12-05). The canonical,
-machine-readable contract is
+> **Document status:** Proposed — explains the event contract and is
+> authoritative for the versioning policy and the batch rules. Last revised
+> 2026-12-06 (documentation review: status header and cross-references; no
+> contract change).
+
+The canonical, machine-readable contract is
 [`schemas/event.v1.schema.json`](schemas/event.v1.schema.json) (JSON Schema
-draft 2020-12). This document explains it; when the two disagree, the schema
+draft 2020-12). This document explains it. When the two disagree, the schema
 wins until a decision changes both.
 
 ## 1. Design goals
@@ -181,8 +184,13 @@ rejects.
    rejection (`UNSUPPORTED_SCHEMA_VERSION`, redacted payload retained), never
    stored as a valid event, and can be reprocessed after the service supports
    the version (reprocessing tool deferred).
-4. A new major runs in parallel on its own routing key; the deprecation
-   window for an old major is an open question.
+4. A new major runs in parallel on its own routing key. The deprecation
+   window for an old major is an open question (T12).
+
+Because narrowing a constraint is a major change (§7.3), any limit that is
+expected to be added, such as a maximum for `batch.total` (O6), should be
+decided before v1 is published to producers (R-13 in the
+[decision register](decision-register.md)).
 
 ## 8. Validation layers
 
@@ -199,11 +207,17 @@ effort); the service always validates.
 
 ## 9. Login/logout source — unresolved
 
-The contract supports `LOGIN`/`LOGOUT`, but where they come from is
-**[OPEN]**: a Keycloak event listener forwarding to RabbitMQ, products
-reporting their own authentication activity, or polling the Keycloak Events
-API. The demo **simulates** authentication events and must not describe them
-as real Keycloak capture.
+The contract supports `LOGIN`/`LOGOUT`, but where the events come from is
+**[OPEN]** (T2). The candidates are:
+
+- a Keycloak event listener forwarding to RabbitMQ;
+- products reporting their own authentication activity;
+- polling the Keycloak Events API.
+
+A Keycloak-side source would itself be a producer, with its own broker
+account and registry entry ([ADR-0012](adr/0012-trusted-producer-identity.md)).
+The demo **simulates** authentication events and must not describe them as
+real Keycloak capture.
 
 ## 10. Examples
 

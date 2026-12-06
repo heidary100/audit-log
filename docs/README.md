@@ -1,51 +1,104 @@
 # Documentation Index
 
-Central index for the Admin Audit Logging Service documentation set.
+Documentation for the Admin Audit Logging Service. It is a **proposed
+architecture and documentation baseline awaiting technical-team review**.
+No application code exists, and no ADR has been approved.
 
-## How to read these documents
+## Start here
 
-Every document distinguishes:
+**[technical-team-review.md](technical-team-review.md)** is the entry point.
+It covers the problem, the architecture, failure handling, security, the
+open decisions and the questions for the team in one document, and links to
+the detailed specifications below.
 
-- **[BRIEF]** — supplied as part of the project brief / architect baseline.
-- **[INFERRED]** — derived from the brief; not an original confirmed
-  requirement. Must be confirmed before implementation depends on it.
-- **[PROPOSED]** — a working proposal for developer review, not yet approved.
-- **[DECIDED]** — an explicitly made decision (none of the Phase 1 or
-  Phase 1.5 decisions have received final developer approval yet; Phase 1.5
-  decisions directed by the developer are recorded as such but remain
-  Proposed until approval).
-- **[OPEN]** — an unresolved question that blocks part of the design.
+### Reading paths
+
+| Role | Suggested order |
+|---|---|
+| Everyone | [Technical-team review](technical-team-review.md) → [decision register](decision-register.md) |
+| Technical lead / architect | → [ADRs](adr/) → [architecture](architecture.md) → [requirements](requirements.md) |
+| Backend engineer | → [event contract](event-contract.md) → [messaging](messaging.md) → [data model](data-model.md) → [API](api.md) → [development](development.md) |
+| Infrastructure / operations | → [messaging](messaging.md) → [retention](retention.md) → [development §2–3](development.md#2-local-environment-plan-next-phases) |
+| Security / privacy | → [security](security.md) → [retention](retention.md) → [event contract §4](event-contract.md#4-actor-rules-schema-enforced) |
+
+## Status vocabulary
+
+Every document uses these labels with exactly these meanings:
+
+| Label (full) | Inline tag | Meaning |
+|---|---|---|
+| **Confirmed requirement** | `[CONFIRMED]` | Explicitly established by the project brief or the organization |
+| **Proposed** | `[PROPOSED]` | Recommended technical approach awaiting approval |
+| **Approved** | `[APPROVED]` | Explicitly approved by the owner or organization. *Nothing is Approved yet.* |
+| **Open question** | `[OPEN]` | Requires more information or a decision |
+| **Assumption** | `[ASSUMPTION]` | Temporary premise used to make progress; must be confirmed before implementation depends on it |
+| **Production blocker** | `[BLOCKER]` | A condition that must be resolved before production use |
+
+Supporting terms:
+
+- **Owner-directed** describes provenance: the repository owner set the
+  direction during Phase 1.5. Such decisions remain **Proposed** until
+  approved.
+- **ADR status** uses the standard ADR lifecycle: Proposed, Accepted,
+  Superseded. All 12 ADRs are Proposed.
+
+**About `[CONFIRMED]`:** the original project brief is not in the
+repository. Items tagged `[CONFIRMED]` were recorded from the brief in
+Phase 1 and have not been re-verified since. The owner is asked to confirm
+them.
+
+**Legacy tags (before 2026-12-06):**
+
+| Legacy tag | Current tag |
+|---|---|
+| `[BRIEF]` | `[CONFIRMED]` |
+| `[INFERRED]` | `[ASSUMPTION]` |
+| `[DECIDED]` | `[APPROVED]` |
+| "Directed" | owner-directed (still Proposed) |
+
+The [Phase 1.5 report](reviews/phase-1.5-resolution.md) is a historical
+record and keeps the legacy tags.
 
 ## Documents
 
-| File | Status | Summary |
+**Authority** names the document that is the source of truth for a topic.
+Other documents summarize and link to it.
+
+| File | Authoritative for | Status |
 |---|---|---|
-| [requirements.md](requirements.md) | Proposed | Assumptions, functional/non-functional requirements, glossary |
-| [event-contract.md](event-contract.md) | Proposed | Event taxonomy, rules, examples |
-| [schemas/event.v1.schema.json](schemas/event.v1.schema.json) | Proposed | Canonical JSON Schema (2020-12) for event v1 |
-| [architecture.md](architecture.md) | Proposed | System context, components, data flows |
-| [security.md](security.md) | Proposed | Trust boundaries, redaction policy, threats |
-| [data-model.md](data-model.md) | Proposed | Tables, indexes, constraints |
-| [api.md](api.md) | Proposed | REST query API design |
-| [schemas/openapi.v1.yaml](schemas/openapi.v1.yaml) | Proposed | OpenAPI 3.1 contract for the query API |
-| [messaging.md](messaging.md) | Proposed | RabbitMQ topology and delivery semantics |
-| [retention.md](retention.md) | Proposed | 90-day hot retention + verified archival |
-| [mvp-scope.md](mvp-scope.md) | Proposed | Demo scope, acceptance criteria, deferred items |
-| [development.md](development.md) | Proposed | Repository conventions and local environment plan |
-| [adr/](adr/) | Proposed | Architecture decision records (0001–0012) |
-| [reviews/phase-1.5-resolution.md](reviews/phase-1.5-resolution.md) | Review record | Phase 1.5 findings, decisions, validation evidence |
+| [technical-team-review.md](technical-team-review.md) | Nothing (summary and entry point) | Proposed |
+| [decision-register.md](decision-register.md) | Open organizational and technical decisions (O1–O8, T1–T13, R-items) | Proposed |
+| [requirements.md](requirements.md) | Baseline premises, functional and non-functional requirements, glossary | Proposed |
+| [schemas/event.v1.schema.json](schemas/event.v1.schema.json) | **Canonical** event contract v1 (JSON Schema 2020-12) | Proposed |
+| [event-contract.md](event-contract.md) | Explanation of the event contract; versioning policy; batch rules | Proposed |
+| [architecture.md](architecture.md) | Container view, internal modules, data flows | Proposed |
+| [messaging.md](messaging.md) | RabbitMQ topology, delivery semantics, ingestion outcomes, outage handling, producer duties, metrics | Proposed |
+| [security.md](security.md) | Trust boundaries, producer identity, redaction, roles, threats, residual risks | Proposed |
+| [data-model.md](data-model.md) | Tables, constraints, insert flow, batch derivation algorithm, database roles | Proposed |
+| [schemas/openapi.v1.yaml](schemas/openapi.v1.yaml) | **Canonical** query API contract (OpenAPI 3.1) | Proposed |
+| [api.md](api.md) | Explanation of the API: orderings, visibility horizon, errors | Proposed |
+| [retention.md](retention.md) | Hot retention, archival design, backup versus archive | Proposed |
+| [mvp-scope.md](mvp-scope.md) | MVP scope, acceptance criteria, deferred features | Proposed |
+| [development.md](development.md) | Repository conventions, local environment, toolchain, testing, phase map | Proposed |
+| [adr/](adr/) | Architecture decision records 0001–0012 | Proposed (all) |
+| [reviews/phase-1.5-resolution.md](reviews/phase-1.5-resolution.md) | Phase 1.5 findings (F-*nn*), decisions (D-*nn*), validation evidence | Historical record |
+| [reviews/documentation-review-2026-12-06.md](reviews/documentation-review-2026-12-06.md) | Findings R-*nn*, documentation changes, external verification | Review record |
 
 ## Maintenance rules
 
-1. The JSON Schema and OpenAPI files are the **canonical contracts**; the
-   OpenAPI file references the JSON Schema instead of copying it.
-   Prose documents describe and explain them; when they disagree, the
-   machine-readable file is treated as correct until a decision changes both.
-2. Any architecture decision is recorded as an ADR **before** code relies on
-   it. ADRs are small, one decision per file.
-3. When a decision changes, update the ADR (status `Superseded`) and the
-   affected documents in the same change.
-4. Documents use RFC 2606 hosts (`example.invalid`, `example.com`) and never
-   contain real URLs, realms, or credentials.
-5. Requirements carry their source tag (`[BRIEF]`, `[INFERRED]`, …) so that
-   provenance is never lost.
+1. The JSON Schema and OpenAPI files are the **canonical contracts**. The
+   OpenAPI file references the JSON Schema instead of copying it. When prose
+   and a contract disagree, the contract is treated as correct until a
+   decision changes both.
+2. Each topic has one authoritative document (table above). Other documents
+   summarize in a sentence or two and link to it; they do not restate it.
+3. Any architecture decision is recorded as an ADR **before** code relies on
+   it, one decision per file. When a decision changes, update the ADR
+   (status `Superseded` where applicable), the
+   [decision register](decision-register.md) and the affected documents in
+   the same change.
+4. Use the status vocabulary above. Never use the labels interchangeably.
+5. Use RFC 2606 hosts (`example.invalid`, `example.com`) only. Never include
+   real URLs, realms or credentials.
+6. Diagrams are Mermaid, must parse, and must show proposed or future
+   components as such.

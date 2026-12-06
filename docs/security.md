@@ -1,9 +1,14 @@
 # Security Architecture and Redaction Policy
 
-Status: **[PROPOSED]** — Phase 1.5 revision with Phase 1.6 audit follow-ups
-(2026-12-05). Two trust boundaries are defined deliberately; ingestion and
-the REST API are authenticated by different mechanisms and must not be
-conflated.
+> **Document status:** Proposed — authoritative for trust boundaries,
+> producer identity, redaction, database roles, the threat register and
+> residual risks. Last revised 2026-12-06 (documentation review: known gaps
+> R-01 and R-02 recorded, residual-risk section added; no policy change).
+
+Two trust boundaries are defined deliberately. Ingestion and the REST API
+are authenticated by different mechanisms and must not be conflated. A
+diagram of both boundaries is in the
+[technical-team review §11](technical-team-review.md#11-security-and-privacy-architecture).
 
 ## 1. Trust boundaries
 
@@ -130,6 +135,15 @@ storage:
    `audit_archiver` under the verified archival/retention lifecycle or an
    operations-approved rejection retention window; [data-model.md §3](data-model.md),
    [retention.md §2](retention.md)).
+6. **Blast radius — [OPEN] (R-02).** The budget is global and there is one
+   shared consumer. One faulty or malicious producer that floods invalid
+   messages can therefore exhaust the budget and pause ingestion for
+   **every** producer. Once the queue fills, `reject-publish` backpressure
+   reaches every product. The design protects evidence (nothing is dropped)
+   at the cost of availability. Whether that trade-off is acceptable, or
+   whether budgets, rate limits or queues should be per producer, is an
+   open decision
+   ([decision register](decision-register.md#3-raised-by-the-2026-12-06-documentation-review-untriaged)).
 
 ## 5. Attempted identities of unresolved actors
 
@@ -151,6 +165,15 @@ sign-off — **[OPEN]**):
   be brute-forced, so the key is a high-value secret.
 - `USER`/`SERVICE` identifiers (identity established) are stored in
   plaintext.
+- **Known gap — [OPEN] (R-01):** this protection applies only to
+  **accepted** events. A parseable message that is *rejected* (for example
+  an unsupported `schemaVersion`, an unauthorized product, or a schema
+  violation elsewhere in the payload) is stored in
+  `ingestion_rejections.redactedPayload` after deny-list key masking only
+  (§4.1). `identifier` is not on the deny-list, so an `UNRESOLVED` actor's
+  attempted identifier, possibly a typed password, can be persisted in
+  plaintext there. Whether rejected payloads must also drop or HMAC
+  `/actor/identifier` is to be decided together with T5.
 
 ## 6. Dead-letter queue
 
@@ -174,10 +197,14 @@ access policy are **[OPEN]**.
   policy. Backups also contain them until backups expire
   ([retention.md §5](retention.md)).
 - Database access is restricted to the roles in §3.
-- **[OPEN] organizational questions:** legal retention and compliance holds;
-  data-subject requests; whether reads of audit data must themselves be
-  audited (the MVP proposes structured access logs — caller subject, filters,
-  result count — as an operational log, not as audit events).
+- **[OPEN] organizational questions:**
+  - legal retention and compliance holds (O3);
+  - data-subject requests (O3);
+  - whether reads of audit data must themselves be audited (O2). The MVP
+    proposes structured access logs (caller subject, filters, result count)
+    as an operational log, not as audit events.
+- **Read scope:** until O1 is decided, any holder of the audit-read role can
+  read every product's events, including personal data.
 
 ## 9. Threat register
 
@@ -198,3 +225,19 @@ access policy are **[OPEN]**.
 | Tampering after storage | Append-only roles; hash chaining deferred |
 | Log injection | Length limits, structured logging, no payload logging |
 | Credential exposure | Secrets only via env/secret manager |
+
+## 10. Residual risks and known gaps
+
+| Item | Status | Reference |
+|---|---|---|
+| Secrets under innocuous keys or in free text (`error.message`) are not detected; there is no value scanning | Accepted residual risk (Phase 1.5) | §4 |
+| The broker safety-net DLQ may hold raw, unredacted bodies | Accepted residual risk; TTL and access **[OPEN]** (T6) | §6 |
+| Rejected payloads can contain an unresolved actor's plaintext identifier | **[OPEN]** (R-01) | §5 |
+| Rejection-store exhaustion pauses ingestion for all producers | **[OPEN]** (R-02) | §4.1 |
+| Read access is all-or-nothing; reads are not audited | **[OPEN]** (O1, O2); **[BLOCKER]** | §1, §8 |
+| `/metrics` is unauthenticated and relies on network restriction | Proposed; network policy is an operations task | §1 |
+| Deleted personal data persists in backups until they expire | Accepted residual risk; backup policy **[OPEN]** (T7) | §8 |
+| No tamper evidence; integrity rests on database privileges | Deferred | §3 |
+| HMAC key management and rotation | **[OPEN]** (T5); **[BLOCKER]** | §5 |
+| Production TLS termination and secret-manager integration | Deferred (MVP scope item 11) | §7 |
+| Producer-identity guarantee not yet proven at the broker | **[OPEN]** (T1); **[BLOCKER]** | §2 |

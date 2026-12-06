@@ -1,9 +1,15 @@
 # Retention, Archival and Backup Policy
 
-Status: **[PROPOSED]** — Phase 1.5 revision with Phase 1.6 audit follow-ups
-(2026-12-05). No partitioning, archival or deletion job is part of the MVP ([mvp-scope.md](mvp-scope.md)).
-Legal retention requirements and compliance holds are **[OPEN]
-organizational questions**; nothing here decides them.
+> **Document status:** Proposed — authoritative for hot retention, the
+> archival design and the backup-versus-archive distinction. Last revised
+> 2026-12-06 (documentation review: recovery consequence stated, §8 open
+> questions added; no policy change).
+
+No partitioning, archival or deletion job is part of the MVP
+([mvp-scope.md](mvp-scope.md)). Legal retention requirements and compliance
+holds are **[OPEN] organizational questions** (O3); nothing here decides
+them. A lifecycle diagram is in the
+[technical-team review §13](technical-team-review.md#13-retention-archival-and-recovery).
 
 ## 1. Policy summary
 
@@ -80,9 +86,16 @@ access restricted like hot data, restore tooling.
 
 Consequences: backups are never used as the archive, and archive
 verification never relies on backups. Data deleted from hot storage persists
-in backups until they expire — relevant to personal data and any future
-data-subject requests; the backup retention period must be set with that in
-mind.
+in backups until they expire. This matters for personal data and any future
+data-subject requests, and the backup retention period must be set with it
+in mind.
+
+**Recovery consequence.** The broker releases a message once its event is
+committed and acknowledged, so the database is the only copy of a recent
+event. A restore to an earlier point in time therefore **permanently loses
+acknowledged events** committed after that point, and at-least-once delivery
+cannot recover them. No backup mechanism, RPO or RTO is defined yet
+(**[OPEN]**, T7, R-03).
 
 ## 6. Data protection
 
@@ -96,3 +109,22 @@ mind.
 
 No partitioning, no archive implementation, no deletion jobs. A fresh demo
 database cannot contain rows older than 90 days by `receivedAt`.
+
+## 8. Open questions
+
+Tracked in the [decision register](decision-register.md):
+
+- **O3:** legal retention, legal holds and data-subject obligations.
+- **T3:** archive target, and whether archived data must be searchable.
+- **T7 / R-03:** backup retention, backup mechanism (for example continuous
+  WAL archiving with point-in-time recovery), RPO and RTO.
+- **R-04:** the batch-together rule (§2) covers a batch's stored items but
+  not the rejections attributed to the batch, which the batch result also
+  reads ([data-model.md §4](data-model.md#4-batch-result-derivation-no-stored-summary)).
+  If attributed rejections age out first, a batch result can change, for
+  example from `INTEGRITY_ERROR` to `COMPLETE`. The open decision is whether
+  to archive them together with the batch or to exclude archived rejections
+  from derivation.
+- **Archival run records:** §4 step 5 records each run, but no table for
+  this is defined in [data-model.md](data-model.md). It is to be designed
+  with the archival job.

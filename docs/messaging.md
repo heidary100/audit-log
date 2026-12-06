@@ -1,10 +1,16 @@
 # RabbitMQ Topology and Delivery Semantics
 
-Status: **[PROPOSED]** — Phase 1.5 revision with Phase 1.6 audit follow-ups
-(2026-12-05). Nothing is configured; no broker has been started. Broker
-behaviour cited below is from the RabbitMQ 4.x documentation (pages:
-*Validated User-ID*, *Quorum Queues*, *Publishers*) and must be re-verified by
-integration tests against the pinned broker version in Phase 4.
+> **Document status:** Proposed — authoritative for broker topology,
+> delivery semantics, ingestion outcome classes, outage handling, producer
+> responsibilities and metrics. Last revised 2026-12-06 (documentation
+> review). **Nothing is configured; no broker has been started.**
+
+The broker behaviour cited below comes from the RabbitMQ 4.4 documentation
+(*Validated User-ID*, *Quorum Queues*, *Publishers*). It was last checked on
+2026-12-06
+([review record §5](reviews/documentation-review-2026-12-06.md#5-external-verification))
+and must still be proven by integration tests against the pinned broker
+version in Phase 4.
 
 ## 1. Role of RabbitMQ
 
@@ -23,7 +29,14 @@ Duplicates are expected and absorbed by the database unique constraint on
 `eventId`. Exactly-once delivery is **not** claimed anywhere, and the
 ambiguous term "effectively-once" is not used. Loss before the broker (a
 producer crash between its business commit and the publish) is outside this
-guarantee — see §8.
+guarantee (see §8).
+
+The guarantee also ends **after** the commit. Once an event is committed and
+acknowledged, the broker no longer holds it, so its durability is that of
+PostgreSQL and its backup and recovery policy. A restore to an earlier point
+in time loses acknowledged events from the gap, and redelivery cannot
+recover them. Recovery objectives are **[OPEN]** (T7, R-03 in the
+[decision register](decision-register.md)).
 
 ## 3. Proposed topology
 
@@ -183,8 +196,16 @@ pause procedure is therefore:
 5. Expose `audit_ingest_paused` (gauge) and outage counters; alert on
    sustained pause.
 
-Unavoidable connection losses still count toward the limit; the default of
-20 provides headroom, and anything that does reach the DLQ is alerted (§5.3).
+Unavoidable connection losses still count toward the limit. The default of
+20 provides headroom, and anything that reaches the DLQ is alerted (§5.3).
+
+**`nack` with requeue is reserved for this pause path.** Since RabbitMQ 4.3,
+a message requeued with `basic.nack` does not count toward the delivery
+limit, and the RabbitMQ documentation warns that such messages "can be
+redelivered indefinitely". The consumer must therefore never use
+`basic.nack(requeue=true)` for a message-level error. Message-level failures
+end as a recorded rejection (§5, classes 3 and 5), and genuine crash loops
+reach the delivery limit through connection loss.
 
 ## 7. Producer identity at the broker
 
@@ -207,7 +228,10 @@ mechanism ([ADR-0012](adr/0012-trusted-producer-identity.md)):
   and account-isolation review.
 - **Alternative:** topic authorization restricting each producer account to
   its own routing-key suffix (e.g. `audit.event.v1.<producer>`), with the
-  service deriving identity from the routing key.
+  service deriving identity from the routing key. Choosing this changes the
+  topology in §3: the ingest queue binding would have to match the suffixed
+  keys (for example `audit.event.v1.*`) instead of the single key
+  `audit.event.v1`.
 
 The service maps the broker identity to a `producerId` and its allowed
 `source.product` / `source.environment` values through a producer registry
@@ -269,15 +293,21 @@ Label values are bounded (reasons, results, registered producers only).
 
 ## 10. Throughput note
 
-1,000–2,000 *requests*/hour is the stated average ([requirements.md A2](requirements.md));
-bulk operations multiply events per request, and peak rate and maximum batch
-size are **[OPEN]**. Even at 100× the average, the topology is far below
-RabbitMQ's practical limits; the design emphasis is correctness.
+1,000–2,000 *requests*/hour (about 0.3–0.6 requests per second) is the
+stated average ([requirements.md A2](requirements.md#1-baseline-premises)).
+Bulk operations multiply events per request, and the peak rate and maximum
+batch size are **[OPEN]** (O6). Until O6 is answered, no capacity claim is
+made. Queue bounds (`max-length`, `max-length-bytes`), prefetch and database
+sizing are set from those inputs. The design emphasis is correctness.
 
 ## 11. Open questions
 
-- Producer identity mechanism and broker account setup (§7) — operations.
-- One broker with vhosts vs. per-environment brokers; whether production and
-  staging share a deployment — organizational/operations.
-- `max-length-bytes` sizing; DLQ TTL; DLQ access policy.
-- Whether a Transactional Outbox is mandatory for producers.
+Tracked in the [decision register](decision-register.md):
+
+- T1: producer identity mechanism and broker account setup (§7); operations.
+- O4: one broker with vhosts or per-environment brokers; whether production
+  and staging share a deployment.
+- T6: `max-length` / `max-length-bytes` sizing; DLQ TTL; DLQ access policy.
+- O5: whether a Transactional Outbox is mandatory for producers.
+- R-02: whether rejection-store exhaustion should pause ingestion for all
+  producers ([security.md §4.1](security.md#41-rejection-store-resource-protection-and-backpressure)).

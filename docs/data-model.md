@@ -1,10 +1,14 @@
 # Proposed Data Model
 
-Status: **[PROPOSED]** — Phase 1.5 revision with Phase 1.6 audit follow-ups
-(2026-12-05). Storage shape that the Prisma schema will express in Phase 3.
-Nothing is implemented; no migrations exist. The producer contract is
-[event-contract.md](event-contract.md); this document defines what the
-service **stores**, including server-owned fields.
+> **Document status:** Proposed — authoritative for tables, constraints,
+> the insert flow, the batch-derivation algorithm and database roles. Last
+> revised 2026-12-06 (documentation review: notes R-05, R-06 and R-09
+> added; no schema change). **Nothing is implemented; no migrations exist.**
+
+This is the storage shape that the Prisma schema will express in Phase 3.
+The producer contract is [event-contract.md](event-contract.md); this
+document defines what the service **stores**, including server-owned
+fields.
 
 ## 1. Design principles
 
@@ -187,6 +191,17 @@ keeps a batch's items together (see [retention.md §2](retention.md)).
 The exact interplay of `ON CONFLICT` arbitration with the second unique
 index is verified by integration tests in Phase 4.
 
+**Concurrency note — [OPEN] (R-06).** `ON CONFLICT (eventId)` arbitrates
+only on the `eventId` index. When two copies of the same batch item are
+processed concurrently, for example after a producer retry with several
+consumers or a prefetch above 1, the partial unique index on
+`(producerId, batchId, batchSequence)` may raise a unique violation before
+the `eventId` conflict is resolved. If step 4 is applied blindly, an
+idempotent duplicate would be recorded as `DUPLICATE_BATCH_SEQUENCE` and the
+batch would show a false `INTEGRITY_ERROR`. Recommendation: on a batch-index
+violation, re-check whether the `eventId` now exists, classify the delivery
+by step 3 if it does, and include this case in the Phase 4 test.
+
 ## 6. Database roles
 
 | Role | Privileges | Used by |
@@ -202,3 +217,24 @@ index is verified by integration tests in Phase 4.
 - Whether additional `event` fields need typed columns (e.g. `traceId`).
 - Legal retention/hold requirements may extend the explicit 90-day rejection
   hot window (§3.1).
+- **R-05:** `contentHash` is computed over the canonical event *after*
+  redaction and removal of an unresolved `identifier`. As a result:
+  - two deliveries that differ only in masked values, or only in the
+    attempted identifier, hash identically and are treated as duplicates;
+  - a change to the redaction deny-list between an original delivery and
+    its redelivery produces different hashes for identical messages, and so
+    a false `CONFLICTING_EVENT_ID`.
+
+  Stored data is unaffected; only the conflict alerts are. Options to decide
+  include adding `actorIdentifierHmac` to the hash input and recording a
+  deny-list version. A hash over unredacted content would introduce its own
+  exposure.
+- **R-09:** the gap-free `receivedAt.asc` traversal requires PostgreSQL
+  `transaction_timeout` to be lower than `INGEST_VISIBILITY_LAG_SECONDS`
+  ([api.md §4](api.md#4-get-v1events)). The timeout has no configuration
+  name or proposed value yet. A startup check asserting lag > timeout is
+  recommended.
+- **R-04:** whether rejections attributed to a batch are archived together
+  with the batch's items ([retention.md §8](retention.md#8-open-questions)).
+
+All items are tracked in the [decision register](decision-register.md).

@@ -1,5 +1,15 @@
 # Phase 1.5 Resolution Report — Semantic Review of the Architecture Baseline
 
+> **Historical record (note added 2026-12-06).** This report describes the
+> repository as it was at the end of Phase 1.5 and is not updated
+> afterwards. Its status tags (`[BRIEF]`, "Directed") and its branch
+> reference (`develop`) predate the current
+> [status vocabulary](../README.md#status-vocabulary). The work now lives on
+> `master`. The open questions in §8 are maintained
+> in the [decision register](../decision-register.md). Later findings are
+> recorded in the
+> [2026-12-06 documentation review](documentation-review-2026-12-06.md).
+
 - **Date:** 2026-12-05
 - **Branch:** `develop` (nothing committed; see §9)
 - **Status of all decisions:** *Proposed*. Decisions marked **Directed** were

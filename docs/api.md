@@ -1,11 +1,15 @@
 # REST API Design
 
-Status: **[PROPOSED]** — Phase 1.5 revision with Phase 1.6 audit follow-ups
-(2026-12-05). Canonical contract:
+> **Document status:** Proposed — explains the query API. Last revised
+> 2026-12-06 (documentation review: open questions linked to the register;
+> no contract change).
+
+The canonical contract is
 [`schemas/openapi.v1.yaml`](schemas/openapi.v1.yaml) (OpenAPI 3.1, JSON
-Schema 2020-12 dialect), which references
+Schema 2020-12 dialect). It references
 [`schemas/event.v1.schema.json`](schemas/event.v1.schema.json) for the event
-and for every filter that corresponds to an event field.
+and for every filter that corresponds to an event field. Where this
+document and the OpenAPI file disagree, the OpenAPI file is correct.
 
 ## 1. Scope
 
@@ -134,9 +138,14 @@ tolerate unknown enum values.
 
 ## 8. Open questions
 
-1. REST ingestion endpoint (`POST /v1/events`) for producers without broker
-   access.
-2. Search over archived data.
-3. Product-level read scoping and auditing of reads (organizational).
-4. Keycloak realm, client, role names and claim placement.
-5. Rate-limit values.
+Tracked in the [decision register](decision-register.md):
+
+1. T4: REST ingestion endpoint (`POST /v1/events`) for producers without
+   broker access.
+2. T3: search over archived data.
+3. O1, O2: product-level read scoping and auditing of reads
+   (organizational).
+4. O7: Keycloak realm, client, role names and claim placement.
+5. Rate-limit values (T9).
+6. R-09: configuration name and value for PostgreSQL `transaction_timeout`,
+   and a startup check that `INGEST_VISIBILITY_LAG_SECONDS` exceeds it (§4).

@@ -1,40 +1,79 @@
 # ADR-0010: Grafana for monitoring integration
 
-- **Status:** Proposed (architect working baseline; developer approval pending). Revised in Phase 1.5 — the revision is a proposal, not an approval.
-- **Date:** 2026-12-05
+| | |
+|---|---|
+| **Status** | Proposed — awaiting technical-team review and owner approval |
+| **Dates** | Proposed 2026-12-05 (Phase 1); revised 2026-12-05 (Phase 1.5); restructured 2026-12-06 (documentation review, decision unchanged) |
+| **Related** | [messaging.md §9](../messaging.md#9-metrics-grafana-integration), [api.md §2](../api.md#2-endpoints) |
 
-## Context
+## Context and problem
 
-Operations needs visibility into ingestion health, query behavior, and
-pipeline failures. The team standardizes on Grafana.
+Operations needs visibility into ingestion health, query behaviour and
+pipeline failures (FR-15, NFR-09). Per the project brief, the team
+standardizes on Grafana. An audit pipeline that fails silently is
+unacceptable.
 
 ## Decision
 
-The service exposes **Prometheus-style metrics** — ingestion results,
-rejections by reason (alerting on conflicts and identity/authorization
-failures), consumer pause state, receipt lag, redactions, incomplete and
-integrity-error batch gauges, query latency — plus health endpoints, as the
-integration point for **Grafana**. Queue and DLQ depth come from RabbitMQ's
-own Prometheus endpoint, not from the service (docs/messaging.md §9).
+The service exposes **Prometheus-format metrics** at `/metrics`, plus health
+endpoints, as the integration point for **Grafana**. The metrics cover:
 
-Metrics exposition is in the MVP; dashboard and alert provisioning is
-deferred.
+- ingestion results and rejections by reason (alerting on conflicts and on
+  identity or authorization failures);
+- consumer pause state and receipt lag;
+- redactions;
+- incomplete and integrity-error batch gauges;
+- query latency.
 
-## Consequences
+Queue and DLQ depth come from RabbitMQ's own Prometheus endpoint, not from
+the service. Metrics exposition is in the MVP. Dashboard and alert
+provisioning is deferred.
 
-- **Positive:** standard exposition format; dashboards are operations-owned
-  rather than application-owned; low implementation cost.
-- **Negative:** dashboards/alerts must be created separately; the metrics
-  contract (names, labels) must stay stable once dashboards exist.
+Grafana reads metrics through a Prometheus-compatible data source. That
+operations runs a collector to scrape the service and the broker is an
+**Assumption** (Q-15 in the
+[technical-team review](../technical-team-review.md#19-questions-for-the-technical-team)).
 
 ## Alternatives considered
 
-- Custom metrics pushed directly to Grafana: rejected — vendor lock-in and
-  no standard scrape path.
-- No monitoring in the MVP: rejected — an unobservable audit pipeline is an
-  unacceptable failure mode; the metrics endpoint is cheap insurance.
+| Option | Outcome | Reason recorded |
+|---|---|---|
+| Custom metrics pushed directly to Grafana | Rejected | Vendor lock-in; no standard scrape path |
+| No monitoring in the MVP | Rejected | An unobservable audit pipeline is an unacceptable failure mode |
 
-## Phase 1.5 revision
+## Rationale
 
-Findings F-30, F-37: metric set extended; broker metrics sourced from the
-broker.
+The Prometheus exposition format is standard and cheap to implement, and it
+leaves dashboards to operations.
+
+## Consequences
+
+- **Positive:** standard format; dashboards owned by operations; low
+  implementation cost.
+- **Negative:** dashboards and alerts must be created separately. Metric
+  names and labels become a contract once dashboards exist.
+
+## Security and operational implications
+
+- `/metrics` is unauthenticated and must be reachable only from the
+  monitoring network.
+- Label values are bounded (reasons, results, registered producers only) to
+  prevent cardinality blow-up and the leakage of payload data.
+
+## Dependencies
+
+A Prometheus-compatible collector (assumption) and Grafana (operations);
+RabbitMQ's Prometheus plugin for broker metrics.
+
+## Open questions
+
+Q-15 (collector availability); T9 (alert thresholds); dashboards and alerts
+(deferred).
+
+## Revision history
+
+- Phase 1.5: findings F-30 and F-36. The metric set was extended, and broker
+  metrics are now sourced from the broker.
+- 2026-12-06: restructured; the collector dependency recorded as an
+  assumption (finding R-08). The finding reference corrected from F-37
+  (batch archival) to F-36 (broker metrics), per the Phase 1.5 report.

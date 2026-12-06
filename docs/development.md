@@ -1,21 +1,29 @@
 # Local Development and Repository Conventions
 
-Status: **[PROPOSED]** — Phase 1.5 revision with Phase 1.6 audit follow-ups
-(2026-12-05). Applies from the documentation phase onward.
+> **Document status:** Proposed — authoritative for repository conventions,
+> the local environment plan, the toolchain baseline, the testing strategy
+> and the phase map. Last revised 2026-12-06 (documentation review:
+> repository facts and vocabulary updated; toolchain unchanged). Applies
+> from the documentation phase onward.
 
 ## 1. Repository conventions
 
-- **Branching:** local branches exist as `develop` and `master`; both point
-  at the initial commit and neither has an upstream. No branch creation,
-  deletion, or switching happens without developer approval. Pushing is
-  currently not permitted at all.
-- **Commits:** nothing is committed without explicit developer approval.
+- **Branching (state verified 2026-12-06):**
+  - The documentation work lives on `master`, which
+    tracks a remote branch of the same name.
+  - Local `develop` and `master` point at the initial commit and have no
+    upstream.
+  - No branch is created, deleted or switched without the repository
+    owner's approval.
+- **Commits and pushes:** nothing is committed or pushed without explicit
+  approval from the repository owner.
   When committing is allowed, use conventional commit messages
   (`docs: …`, `feat: …`, `fix: …`) — this convention is proposed.
-- **Approval workflow:** the developer reviews and approves all
-  implementation decisions. Documents mark their status
-  (`[PROPOSED]`/`[OPEN]`/`[BRIEF]`/`[INFERRED]`) and decisions are recorded
-  as ADRs before code relies on them.
+- **Approval workflow:** the repository owner reviews and approves all
+  implementation decisions. Documents mark their status with the
+  [status vocabulary](README.md#status-vocabulary) (`[CONFIRMED]`,
+  `[PROPOSED]`, `[APPROVED]`, `[OPEN]`, `[ASSUMPTION]`, `[BLOCKER]`), and
+  decisions are recorded as ADRs before code relies on them.
 - **Secrets:** `.env` is git-ignored; `.env.example` contains names and safe
   placeholders only. No real URLs, realms, or credentials in the repository.
 - **Docs:** the JSON Schema and OpenAPI files are canonical contracts;
@@ -39,8 +47,12 @@ Rules:
 - Own Docker network and named volumes; own database and credentials.
 - Compose health checks for the database and broker; the service waits for
   healthy dependencies.
-- The demo may define a development-only Keycloak realm; if so it is
-  clearly labeled development-only and never used in production.
+- The demo may define a development-only Keycloak realm. If so, it is
+  clearly labelled development-only and never used in production.
+- Local connections use plain AMQP and HTTP on localhost (see
+  `.env.example`). Production requires TLS for the REST API and broker
+  connections (NFR-08); TLS termination is deferred
+  ([mvp-scope.md §4](mvp-scope.md#4-deferred)).
 
 ### 2.1 Quorum queue configuration for development vs. production
 
@@ -79,7 +91,7 @@ Phase 2 is approved.
 | Prisma ORM | **7.x stable** | Current stable major line supporting Node.js 24 LTS and PostgreSQL 18; used for typed queries and schema management alongside raw SQL migrations for partial unique indexes, check constraints, and role grants (ADR-0002). |
 | PostgreSQL | **18.7** | Current stable PostgreSQL 18 release; includes `transaction_timeout` (introduced in PostgreSQL 17), which is required to bound maximum ingestion transaction duration below `INGEST_VISIBILITY_LAG_SECONDS` (§4.1, [api.md §4](api.md)). |
 | RabbitMQ | **4.4.1** | Current 4.4.x release (≥ 4.3 required so `basic.nack(requeue=true)` does not increment quorum-queue `delivery-count` during dependency-outage pauses; [messaging.md §6](messaging.md)). **Support-window requirement:** RabbitMQ community releases have a relatively short support lifecycle; operations must schedule an upgrade review before RabbitMQ 4.4 community support ends. |
-| Keycloak | **[OPEN]** until the authentication integration milestone (Phase 5) | Keycloak server/adapter version, realm, client, and role configuration remain open until Phase 5 ([mvp-scope.md O7](mvp-scope.md)). |
+| Keycloak | **[OPEN]** until the authentication integration milestone (Phase 5) | Keycloak server/adapter version, realm, client, and role configuration remain open until Phase 5 ([decision register O7](decision-register.md#1-organizational-decisions)). |
 
 Additional toolchain rules:
 
@@ -186,6 +198,10 @@ not merely restate the intended guarantee.
 |---|---|
 | 1 | Architecture baseline and documentation |
 | 1.5 | Semantic review resolution ([report](reviews/phase-1.5-resolution.md)) |
+| 1.6 | RabbitMQ, rejection-store and operational corrections |
+| 1.6.1 | Toolchain version correction |
+| 1.6.2 | NestJS 12, Prisma 7, TypeScript 6, ESM and Vitest alignment |
+| — | Documentation review for technical-team presentation, 2026-12-06 ([record](reviews/documentation-review-2026-12-06.md)) |
 | 2 | Scaffolding: NestJS app, toolchain pins, Compose environment, CI skeleton (requires approval) |
 | 3 | Data foundation: Prisma schema, migration, indexes |
 | 4 | Ingestion slice: RabbitMQ consumer, validation, redaction, dedupe |
@@ -193,4 +209,6 @@ not merely restate the intended guarantee.
 | 6 | Batch semantics and simulated auth events |
 | 7 | Hardening, metrics, tests, docs refresh |
 
-Phases 2+ are proposals; the developer decides scope and order.
+Phases 2 and later are proposals; the repository owner decides scope and
+order. Phase 2 needs owner approval of the baseline (or of specific ADRs)
+and of the toolchain (T10).

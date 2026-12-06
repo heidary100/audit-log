@@ -1,8 +1,13 @@
 # MVP Scope, Acceptance Criteria, and Deferred Features
 
-Status: **[PROPOSED]** — Phase 1.5 revision with Phase 1.6 audit follow-ups
-(2026-12-05). Defines the first runnable demo. Implementation starts only
-after the developer approves the architecture baseline.
+> **Document status:** Proposed — authoritative for MVP scope, acceptance
+> criteria and deferred features. Last revised 2026-12-06 (documentation
+> review: open questions moved to the decision register; no scope change).
+
+This document defines the first runnable demo. Implementation starts only
+after the owner approves the architecture baseline. **The MVP is a
+demonstration slice, not a production release.** The production blockers in
+the [decision register](decision-register.md) remain open after it.
 
 ## 1. Goal
 
@@ -87,33 +92,17 @@ after the developer approves the architecture baseline.
 
 ## 5. Open questions
 
-**Organizational (not decided by engineering):**
+The open questions previously listed here (organizational O1–O8 and
+operations/technical T1–T13) are maintained in the
+**[decision register](decision-register.md)**, which adds impact, the
+affected component and the milestone for each. The identifiers are
+unchanged.
 
-| # | Question |
-|---|---|
-| O1 | May product-level readers access only their own events? (Scoping would use `producerId`.) |
-| O2 | Must reads of audit data themselves be audited? |
-| O3 | Legal retention requirements and compliance/legal holds. |
-| O4 | Supported environments; whether production and staging share a deployment or broker. |
-| O5 | Must every producer implement a Transactional Outbox? |
-| O6 | Maximum batch size and peak event throughput. |
-| O7 | Keycloak realm, client, role names and role-claim placement. |
-| O8 | Project license. |
+Items that affect the MVP directly:
 
-**Operations / technical (owner named):**
-
-| # | Question | Where |
-|---|---|---|
-| T1 | Producer identity mechanism (validated `user_id` vs. topic authorization) and broker account setup — operations | [messaging.md §7](messaging.md), ADR-0012 |
-| T2 | Login/logout event source | [event-contract.md §9](event-contract.md) |
-| T3 | Archive target; whether archived data is API-searchable | [retention.md](retention.md) |
-| T4 | REST ingestion endpoint | [api.md §8](api.md) |
-| T5 | Sign-off and key management for HMAC of unresolved identifiers — security/privacy | [security.md §5](security.md) |
-| T6 | Broker queue capacity (`max-length`, `max-length-bytes`), DLQ TTL and access policy; rejection-storage budgets | [messaging.md](messaging.md), [security.md §4.1](security.md) |
-| T7 | Backup retention policy — operations | [retention.md §5](retention.md) |
-| T8 | Canonical schema `$id` and publication location — operations | [event-contract.md](event-contract.md) |
-| T9 | Values: staleness window, visibility lag, retry backoff, ingress size/depth, rejection-storage budgets and alert thresholds | [data-model.md §7](data-model.md), [security.md §4.1](security.md) |
-| T10 | Toolchain baseline (**proposed pending owner approval**): Node.js 24 LTS, pnpm 12.x (exact patch pinned), NestJS current stable, Prisma ORM 7.x, PostgreSQL 18.7, RabbitMQ 4.4.1; Keycloak remains open | [development.md §3](development.md) |
-| T11 | Quantitative NFR targets (latency, availability) | [requirements.md](requirements.md) |
-| T12 | Major-version deprecation window | [event-contract.md §7.4](event-contract.md) |
-| T13 | Service/package naming ("centeralize" vs. "centralize") | README |
+- **T10:** toolchain approval gates Phase 2.
+- **T13:** naming, before scaffolding.
+- **T1:** a development identity mechanism is needed by Phase 4.
+- **T5:** the HMAC design is implemented subject to sign-off.
+- **T9:** development values for numeric settings.
+- **O7:** a development realm suffices until Phase 5.
