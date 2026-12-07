@@ -1,7 +1,7 @@
 ---
 description: Read-only security reviewer: authentication and authorization, producer identity, redaction, sensitive data exposure, database privilege boundaries, operational failure scenarios.
 mode: subagent
-model: opencode/deepseek-v4.1-flash-free
+model: opencode-go/deepseek-v4.1-flash
 permissions:
   - action: edit
     resource: "*"

@@ -1,12 +1,13 @@
 # Documentation Index
 
 Documentation for the Admin Audit Logging Service. The architecture and
-documentation baseline is **Proposed**; the **M1 foundation is implemented
+documentation baseline is **Proposed**. The **M1 foundation is implemented
 and was accepted by the repository owner on 2026-12-06**
-([acceptance record](reviews/m1-foundation-acceptance-2026-12-06.md)).
-Acceptance is not production-readiness approval and approves no ADR.
-Ingestion, the query API, authentication and the full console are not
-implemented. All ADRs remain Proposed.
+([acceptance record](reviews/m1-foundation-acceptance-2026-12-06.md)); **M2
+ingestion is implemented and was accepted for development/synthetic scope on
+2026-12-07**. Acceptance is not production-readiness approval and approves no
+ADR. The query API, authentication and the full console are not implemented.
+All ADRs remain Proposed.
 
 ## Start here
 

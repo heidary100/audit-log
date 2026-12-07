@@ -2,10 +2,9 @@
 
 > **Document status:** Proposed — authoritative for repository conventions,
 > the local environment plan, the toolchain baseline, the testing strategy
-> and the phase map. Last revised 2026-12-06 (documentation review:
-> repository facts and vocabulary updated; toolchain unchanged; the M1
-> foundation now exists — see §6). Applies from the documentation phase
-> onward.
+> and the phase map. Last revised 2026-12-07 (M3 specification: cursor
+> signing/key handling, explicit-mode and production safeguards, M3 phase
+> exception). Applies from the documentation phase onward.
 
 ## 1. Repository conventions
 
@@ -46,6 +45,7 @@ Proposed isolated environment via Docker Compose:
 |---|---|---|---|
 | PostgreSQL | `postgres:18.7` (**proposed** in §3, pending owner approval; PostgreSQL 17+ provides `transaction_timeout`, required for the visibility horizon in [api.md §4](api.md)) | `5433` | `5432` is occupied by an unrelated container |
 | RabbitMQ | `rabbitmq:4.4.1-management` (**proposed** in §3, pending owner approval; ≥ 4.3 required for quorum-queue `nack` semantics in [messaging.md §6](messaging.md)) | `5672` / `15672` | Currently free on this machine |
+| Keycloak (development realm) | exact-pinned development image/digest verified at implementation; local `audit-dev` realm only, never production | `8180` | Development-only authentication fixture (O7); port free |
 | Service | to be built | `3100` | `3000` is occupied by an unrelated container |
 | Console (dev server) | Vite 8 | `5174` | `5173` is occupied by an unrelated container |
 
@@ -187,6 +187,47 @@ that executes the following sequence against the real implementation:
 This test must validate the live query and transaction-timeout implementation,
 not merely restate the intended guarantee.
 
+### 4.2 Cursor signing and local key handling
+
+- `AUDIT_CURSOR_HMAC_KEY` contains canonical base64 that decodes to at least
+  32 bytes of cryptographically random key material. It is required; there is
+  no hardcoded or fallback key. The optional previous key meets the same
+  decoded-length rule; active/previous key IDs (1–64 characters
+  `[A-Za-z0-9._-]`) and material are distinct. The local development secret is
+  stored only in the git-ignored `.env`; `.env.example` contains an empty
+  placeholder.
+- A cursor carries its version, active key identifier, ordering, keyed filter
+  fingerprint, exact sort timestamp, public `eventId` anchor, issue time and
+  expiry. It is signed with HMAC-SHA256 and verified in constant time. The
+  internal storage row id is not placed in the cursor. Generated cursors stay
+  within the 512-character contract limit.
+- `AUDIT_CURSOR_TTL_SECONDS` configures expiry. Invalid, expired, tampered,
+  unknown-key or filter/order-mismatched cursors return `400`. New cursors use
+  the active key; during rotation the previous key
+  (`AUDIT_CURSOR_PREVIOUS_HMAC_KEY`/`AUDIT_CURSOR_PREVIOUS_KEY_ID`) is accepted
+  only until outstanding cursors expire. Both sorting modes use the same
+  semantics.
+- Production key management and secret-manager integration are
+  operations-owned and out of M3 scope; no production secret-management
+  infrastructure is specified here.
+
+### 4.3 M3 production safeguards
+
+- Global `audit.read` access (`AUDIT_READ_SCOPE=global`) is permitted only with
+  `NODE_ENV=development`, `AUDIT_SYNTHETIC_DATA_ONLY=true`, and loopback
+  database, issuer, explicit JWKS (if configured) and broker hosts. Production
+  startup fails closed until product-level authorization (O1) is approved. The
+  synthetic-data attestation is an operator assertion; the service cannot
+  prove local data is synthetic.
+- Production startup fails when development Keycloak settings, placeholders
+  or the development realm are used (O7), and requires explicit
+  security-relevant numeric values (cursor TTL, clock tolerance, JWKS
+  cache/timeout, throttle, visibility lag, transaction timeout, batch
+  staleness); development defaults are not inherited in production (T9).
+- M3 generates no read-audit events and makes no production accountability
+  claim (O2). Identifier search is deferred (T5); `actorIdentifier` is absent
+  from v1.
+
 ## 5. Definition of done (documentation phase)
 
 - Every deliverable document exists and cross-references correctly.
@@ -223,6 +264,11 @@ not merely restate the intended guarantee.
 The owner's implementation milestones map onto these phases: M1 =
 foundation (Phase 2), M2 = ingestion (Phases 3–4), M3 = query and
 authentication (Phase 5), M4 = web console, M5 = end-to-end acceptance.
+
+**M3 exception:** the owner scoped the read-only batch-derivation endpoint and
+query metrics into M3. This is a deliberate milestone exception; the remaining
+Phase 6 (real/simulated authentication event capture and related work) and
+Phase 7 hardening work are unchanged.
 
 Phases 2 and later are proposals; the repository owner decides scope and
 order. Phase 2 needs owner approval of the baseline (or of specific ADRs)

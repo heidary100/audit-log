@@ -2,8 +2,9 @@
 
 > **Document status:** Proposed — authoritative for trust boundaries,
 > producer identity, redaction, database roles, the threat register and
-> residual risks. Last revised 2026-12-06 (documentation review: known gaps
-> R-01 and R-02 recorded, residual-risk section added; no policy change).
+> residual risks. Last revised 2026-12-07 (M3: identifier search deferred,
+> development-only global access, production fail-closed and read-audit
+> boundaries documented; no policy change to the open decisions).
 
 Two trust boundaries are defined deliberately. Ingestion and the REST API
 are authenticated by different mechanisms and must not be conflated. A
@@ -55,9 +56,11 @@ diagram of both boundaries is in the
   `source.environment` values it may claim; anything else is rejected
   (`PRODUCT_NOT_AUTHORIZED`) and alerted.
 - Batches are namespaced by `producerId`.
-- **Query authorization:** if product-level read scoping is adopted (an
-  **[OPEN]** organizational decision), it must be based on `producerId` (or a
-  registry mapping from it), never on the body's `source.product`.
+- **Query authorization:** M3 permits global `audit.read` access only with
+  `NODE_ENV=development`, local infrastructure and synthetic data; production
+  startup fails closed until product-level authorization (O1) is approved.
+  Any future scoping must use `producerId` (or a registry mapping from it),
+  never the body's `source.product`.
 
 ## 3. Append-only storage and database roles
 
@@ -149,31 +152,37 @@ storage:
 
 Users regularly type a password into the username field, so
 `actor.identifier` on an `UNRESOLVED` actor may be a credential. No
-key-based or semantic filter can tell. **Proposed** (needs security/privacy
-sign-off — **[OPEN]**):
+key-based or semantic filter can tell. For `UNRESOLVED` actors the service
+stores **no plaintext** identifier: accepted events remove it and record
+`/actor/identifier` in `redactedPaths`. Identifier search is **deferred
+(T5)**: `actorIdentifier` is not a v1 query parameter and has been removed
+from the canonical OpenAPI. No raw, plaintext or keyed identifier lookup is
+exposed. A future T5-approved change must define HMAC storage, key
+management/rotation, the rejection-store treatment (R-01) and the contract
+together before any identifier filter is added.
 
-- For `actor.type = UNRESOLVED`, the service stores **no plaintext**
-  identifier: it stores `actorIdentifierHmac = HMAC-SHA-256(key, NFC(identifier))`
-  and removes `identifier` from the canonical event, recording
-  `/actor/identifier` in `redactedPaths`.
-- `GET /v1/events?actorIdentifier=…` computes the same HMAC, so exact-match
-  investigation ("all failed logins for `j.doe`") still works, while a
-  database reader cannot enumerate attempted inputs.
-- The key comes from the secret manager (`ACTOR_IDENTIFIER_HMAC_KEY`); key
-  rotation breaks lookups of older rows unless old keys are kept — rotation
-  policy is **[OPEN]**. Without the key secret, low-entropy usernames could
-  be brute-forced, so the key is a high-value secret.
-- `USER`/`SERVICE` identifiers (identity established) are stored in
-  plaintext.
+**Future T5 design sketch — not implemented and not authorized by M3.** It is
+retained only as input to the T5 decision:
+
+- A future scheme could store
+  `actorIdentifierHmac = HMAC-SHA-256(key, NFC(identifier))` and remove
+  `identifier` from the canonical event, recording `/actor/identifier` in
+  `redactedPaths`.
+- A future identifier lookup would need the same HMAC and would remain exact
+  match; it must not expose plaintext or enable enumeration. The key would
+  come from operations-owned secret management
+  (`ACTOR_IDENTIFIER_HMAC_KEY`); rotation policy is **[OPEN]** and would break
+  old lookups unless old keys are retained.
+- `USER`/`SERVICE` identifiers (identity established) are stored in plaintext
+  as event data, but are **not** a search parameter in v1.
 - **M2 mitigation — R-01 remains [OPEN]:** accepted events remove an
   `UNRESOLVED` identifier without HMAC (T5 is unsigned). Rejected parseable
-  payloads now mask `/actor/identifier` with `"[REDACTED]"` when the actor is
+  payloads mask `/actor/identifier` with `"[REDACTED]"` when the actor is
   `UNRESOLVED`, or its type is missing/invalid so `USER`/`SERVICE` cannot be
-  established. This covers rejected AUTHENTICATION payloads. A payload
-  labelled `USER`/`SERVICE` is treated as established and is **not** masked;
-  that is a documented residual, not a claim that every typed password is
-  detected. Whether the long-term treatment is masking, removal or HMAC
-  remains to be decided with T5.
+  established. A payload labelled `USER`/`SERVICE` is treated as established
+  and is **not** masked; that is a documented residual, not a claim that every
+  typed password is detected. Whether the long-term treatment is masking,
+  removal or HMAC remains to be decided with T5.
 
 ## 6. Dead-letter queue
 
@@ -200,18 +209,26 @@ access policy are **[OPEN]**.
 - **[OPEN] organizational questions:**
   - legal retention and compliance holds (O3);
   - data-subject requests (O3);
-  - whether reads of audit data must themselves be audited (O2). The MVP
-    proposes structured access logs (caller subject, filters, result count)
-    as an operational log, not as audit events.
-- **Read scope:** until O1 is decided, any holder of the audit-read role can
-  read every product's events, including personal data.
+  - whether reads of audit data must themselves be audited (O2). M3
+    generates no read-audit events; operational logs are limited to method,
+    route template, status and duration, and metrics to bounded
+    resource/status/outcome, authentication-failure and rate-limit labels.
+    Neither is an accountability audit trail; production accountability
+    remains open.
+- **Read scope:** M3 permits global `audit.read` access only with
+  `NODE_ENV=development`, `AUDIT_SYNTHETIC_DATA_ONLY=true`, and loopback
+  database, issuer, explicit JWKS (if configured) and broker hosts. Production
+  startup fails closed until product-level authorization (O1) is approved; no
+  production authorization guarantee is claimed. The synthetic-data
+  attestation is an operator assertion, not a proof that local data is
+  synthetic.
 
 ## 9. Threat register
 
 | Threat | Mitigation |
 |---|---|
 | Sensitive data in snapshots/metadata | Key-based masking; producers sanitize; residual risk documented (§4) |
-| Password typed into a username field | No plaintext for unresolved identifiers; keyed HMAC lookup (§5, proposed) |
+| Password typed into a username field | No plaintext for unresolved identifiers; accepted identifier removed; identifier search deferred (T5, §5) |
 | Secrets parked in a DLQ | Service-side rejection store with redaction; broker DLQ restricted (§6) |
 | Flooding / storage exhaustion via invalid messages (`ingestion_rejections`) | Ingress size/depth limits; configurable rejection-storage budgets and alert thresholds; never ack if rejection write fails (pause consumer, buffer in broker, backpressure via `reject-publish`); explicit retention (§4.1) |
 | Duplicate delivery | Unique `eventId`; idempotent duplicates acknowledged |
@@ -234,10 +251,10 @@ access policy are **[OPEN]**.
 | The broker safety-net DLQ may hold raw, unredacted bodies | Accepted residual risk; TTL and access **[OPEN]** (T6) | §6 |
 | Rejected payloads can contain an unresolved actor's plaintext identifier | **Mitigated in M2** for `UNRESOLVED`/indeterminate actor types (masked); `USER`/`SERVICE`-labelled residual and long-term T5 decision remain **[OPEN]** (R-01, T5) | §5 |
 | Rejection-store exhaustion pauses ingestion for all producers | **[OPEN]** (R-02) | §4.1 |
-| Read access is all-or-nothing; reads are not audited | **[OPEN]** (O1, O2); **[BLOCKER]** | §1, §8 |
+| Global read access is development-only (synthetic data); production fails closed until O1 is approved; reads are not audited | **[OPEN]** (O1, O2); **[BLOCKER]** for production | §1, §8 |
 | `/metrics` is unauthenticated and relies on network restriction | Proposed; network policy is an operations task | §1 |
 | Deleted personal data persists in backups until they expire | Accepted residual risk; backup policy **[OPEN]** (T7) | §8 |
 | No tamper evidence; integrity rests on database privileges | Deferred | §3 |
-| HMAC key management and rotation | **[OPEN]** (T5); **[BLOCKER]** | §5 |
+| Identifier HMAC key management and rotation | **[OPEN]** (T5); **[BLOCKER]**; cursor HMAC rotation is C-15 | §5 |
 | Production TLS termination and secret-manager integration | Deferred (MVP scope item 11) | §7 |
 | Producer-identity guarantee not yet proven at the broker | **[OPEN]** (T1); **[BLOCKER]** | §2 |

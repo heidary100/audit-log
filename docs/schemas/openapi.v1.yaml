@@ -115,14 +115,6 @@ paths:
           in: query
           required: false
           schema: { $ref: "./event.v1.schema.json#/$defs/actorId" }
-        - name: actorIdentifier
-          in: query
-          required: false
-          description: >-
-            Exact match on the claimed or attempted identity. For UNRESOLVED
-            actors the service matches a keyed one-way representation and
-            never returns the plaintext (docs/security.md §5).
-          schema: { $ref: "./event.v1.schema.json#/$defs/actorIdentifier" }
         - name: entityType
           in: query
           required: false

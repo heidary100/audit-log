@@ -1,7 +1,7 @@
 ---
 description: Read-only QA reviewer: unit and integration test review, schema and API contract validation, regression analysis, browser-based testing strategy.
 mode: subagent
-model: opencode/deepseek-v4.1-flash-free
+model: opencode-go/deepseek-v4.1-flash
 permissions:
   - action: edit
     resource: "*"

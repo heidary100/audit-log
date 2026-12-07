@@ -2,9 +2,9 @@
 
 > **Document status:** Proposed — authoritative for tables, constraints,
 > the insert flow, the batch-derivation algorithm and database roles. Last
-> revised 2026-12-07 (M2 implementation sync: `rejectionKey`, approved R-05
-> semantics, R-01 masking; no contract change). The M2 Prisma model and raw
-> SQL migration now implement this shape; all ADRs remain Proposed.
+> revised 2026-12-07 (M2 implementation sync and M3 query-filter note:
+> `actorIdentifier` is not a v1 filter; no schema change). The M2 Prisma model
+> and raw SQL migration now implement this shape; all ADRs remain Proposed.
 
 This is the storage shape that the Prisma schema will express in Phase 3.
 The producer contract is [event-contract.md](event-contract.md); this
@@ -47,7 +47,7 @@ fields.
 | `actorType` | enum | Projection |
 | `actorId` | text, nullable | Projection |
 | `actorIdentifier` | text, nullable | Plaintext only for `USER`/`SERVICE` actors |
-| `actorIdentifierHmac` | bytea, nullable | Keyed one-way lookup value for `UNRESOLVED` actors ([security.md §5](security.md)); plaintext not stored. **M2: always NULL; T5 remains open.** |
+| `actorIdentifierHmac` | bytea, nullable | Future T5 keyed lookup value for `UNRESOLVED` actors ([security.md §5](security.md)); not exposed in v1. **M2/M3: always NULL; T5 remains open.** |
 | `entityType`, `entityId` | text, nullable | Projections |
 | `requestId`, `correlationId` | text, nullable | Projections |
 | `batchId` | uuid, nullable | Projection |
@@ -67,7 +67,7 @@ live only in `event` (no columns until a filtering need is approved).
 | (`receivedAt`, `id`) | Incremental traversal; retention scans |
 | (`producerId`, `batchId`) | Batch derivation |
 | (`producerId`, `occurredAt`), (`sourceProduct`, `occurredAt`) | Per-producer / per-product queries |
-| (`actorId`, `occurredAt`), (`actorIdentifier`, `occurredAt`), (`actorIdentifierHmac`, `occurredAt`) | Per-actor queries, incl. failed logins by attempted identity |
+| (`actorId`, `occurredAt`), (`actorIdentifier`, `occurredAt`), (`actorIdentifierHmac`, `occurredAt`) | Per-actor queries; attempted-identity lookup is not exposed in v1 (T5 deferred) |
 | (`entityType`, `entityId`, `occurredAt`) | Per-entity history |
 | (`action`, `occurredAt`), (`outcome`, `occurredAt`) | Filtered queries |
 | (`requestId`), (`correlationId`) | Trace-back |

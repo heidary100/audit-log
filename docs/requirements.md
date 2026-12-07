@@ -2,8 +2,8 @@
 
 > **Document status:** Proposed — authoritative for baseline premises,
 > functional and non-functional requirements, and the glossary. Last revised
-> 2026-12-06 (documentation review: vocabulary only, no requirement added or
-> removed). Summary and traceability:
+> 2026-12-07 (M3: attempted-identity filter deferred; FR-16 actor filters
+> limited to type/id). Summary and traceability:
 > [technical-team-review.md §4](technical-team-review.md#4-requirements-assumptions-and-traceability).
 
 **Status tags** ([definitions](README.md#status-vocabulary)):
@@ -64,7 +64,7 @@ or proposals.
 | FR-13 | The REST API provides read-only querying of stored events and derived batch results. | [CONFIRMED] |
 | FR-14 | The REST API authenticates callers with Keycloak and authorizes by role. | [CONFIRMED] |
 | FR-15 | The service exposes health (liveness/readiness) and metrics endpoints for Grafana integration. | [CONFIRMED] |
-| FR-16 | Stored records can be filtered by occurred/received time range, category, action, outcome, producer, claimed source, actor (incl. attempted identity), entity, batch, request ID, and correlation ID. | [PROPOSED] |
+| FR-16 | Stored records can be filtered by occurred/received time range, category, action, outcome, producer, claimed source, actor (type/id), entity, batch, request ID, and correlation ID. Attempted-identity search is deferred (T5) and is not part of v1. | [PROPOSED] |
 | FR-17 | The service never persists secrets, passwords, tokens, or raw stack traces; redaction is enforced at ingestion. | [CONFIRMED] |
 | FR-18 | The service stores each event ID at most once. A redelivery with identical content is acknowledged as a duplicate; reuse of an event ID with different content is recorded and alerted as an integrity incident. | [CONFIRMED] — refined (Phase 1.5) |
 | FR-19 | The service records the trusted producer identity for every stored event and rejects messages whose claimed product is not authorized for that identity. | [PROPOSED] |

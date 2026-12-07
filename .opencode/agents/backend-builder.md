@@ -1,7 +1,7 @@
 ---
 description: Backend implementation subagent: NestJS modular monolith, Prisma/PostgreSQL, RabbitMQ ingestion, validation, redaction, persistence, query API, health and metrics.
 mode: subagent
-model: opencode/deepseek-v4.1-flash-free
+model: opencode-go/deepseek-v4.1-flash
 permissions:
   - action: edit
     resource: "*"

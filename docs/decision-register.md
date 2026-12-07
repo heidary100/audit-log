@@ -1,10 +1,11 @@
 # Open Decision Register
 
 > **Document status:** Proposed — authoritative list of open and decided
-> organizational and technical decisions. Last revised 2026-12-06. R-05 and
+> organizational and technical decisions. Last revised 2026-12-07. R-05 and
 > C-06 are the decided register items; the M2 specification decisions
-> C-01–C-03 and C-07–C-10 are also recorded in §4. All other items remain
-> open. Owners are recorded only where an existing document names one.
+> C-01–C-03, C-07–C-10, and the M3 specification decisions C-11–C-15 are
+> also recorded in §4. All other items remain open. Owners are recorded only
+> where an existing document names one.
 
 This register replaces the open-question tables previously held in
 [mvp-scope.md §5](mvp-scope.md#5-open-questions). The identifiers O1–O8 and
@@ -46,11 +47,11 @@ Decided by the organization, not by engineering
 | T2 | Login/logout event source: Keycloak event listener, product self-reporting, or Events API polling | Confirmed requirement with no capture path; a Keycloak listener would itself be a producer needing a broker account (affects T1) | Producers; possibly Keycloak | Only simulated authentication events exist | Before real authentication auditing is claimed *(derived)* | Not documented | Open question |
 | T3 | Archive target; whether archived data must be searchable through the API | Archival pipeline design | Archival job; API | Archival cannot be built | Before archival implementation | Not documented | Open question |
 | T4 | REST ingestion endpoint for producers without broker access | Producer onboarding options | API; security boundary 1 | RabbitMQ is the only ingestion path | Not blocking the MVP | Not documented | Open question |
-| T5 | Sign-off of the HMAC scheme for unresolved identifiers; key management and rotation; extension to the rejection store (R-01) | Typed passwords in username fields | Redaction; secrets management; query by `actorIdentifier` | The MVP implements it subject to sign-off; rotation breaks old lookups | Phase 4 for the design; before production for sign-off ([security.md §5](security.md#5-attempted-identities-of-unresolved-actors), Phase 1.5 §8.2) | Security/privacy | **Production blocker** |
+| T5 | Sign-off of the HMAC scheme for unresolved identifiers; key management and rotation; extension to the rejection store (R-01) | Typed passwords in username fields | Redaction; secrets management; future identifier lookup | HMAC storage/sign-off remains open; M3 removes identifier search from v1; rotation would break old lookups | Phase 4 for the design; before production for sign-off ([security.md §5](security.md#5-attempted-identities-of-unresolved-actors), Phase 1.5 §8.2) | Security/privacy | **Production blocker** |
 | T6 | Queue capacity (`max-length`, `max-length-bytes`), DLQ TTL and access policy, rejection-storage budgets | Bounded resources; backpressure; raw bodies in the DLQ | RabbitMQ; rejection store | Unbounded growth; the DLQ retention conflicts with audit evidence | Before production (`max-length` is required in production per [messaging.md §3.1](messaging.md#31-at-least-once-dead-lettering-requirements-and-queue-capacity)) | Owner/operations | **Production blocker** |
 | T7 | Backup retention policy; RPO and RTO; backup mechanism (R-03) | Disaster recovery; personal data persisting in backups | PostgreSQL operations | Restores can lose acknowledged events; personal-data exposure is undefined | Before production *(derived: retention.md §5)* | Operations | **Production blocker** |
 | T8 | Canonical schema `$id` and publication location | Producers need a stable schema reference; bundling must be re-verified when it is set | Event schema; contract CI | The schema has no canonical identifier | Before the schema is published to producers *(derived)* | Operations | Open question |
-| T9 | Numeric settings: staleness window, visibility lag, `transaction_timeout` (R-09), retry backoff, ingress size and depth, rejection budgets, alert thresholds | Correct and tunable behaviour | Configuration | Development defaults are used | Development defaults by Phase 4; confirmed before production *(derived)* | Owner/operations | Open question |
+| T9 | Numeric settings: staleness window, visibility lag, `transaction_timeout` (R-09), cursor TTL, OIDC clock tolerance/JWKS cache, throttle, retry backoff, ingress size and depth, rejection budgets, alert thresholds | Correct and tunable behaviour | Configuration | Development defaults are used | Development defaults by Phase 4; explicit production values before production *(derived)* | Owner/operations | Open question |
 | T10 | Toolchain baseline ([development.md §3](development.md#3-toolchain-proposed-baseline-pending-owner-approval)) | Phase 2 scaffolding pins | Build | Phase 2 cannot start | **Phase 2** (Phase 1.5 §8.3) | Owner | Open question |
 | T11 | Quantitative NFR targets (latency, availability) | Measurable acceptance; load testing | Whole service | NFR-04 and NFR-05 are not testable | Before load testing or production *(derived)* | Not documented | Open question |
 | T12 | Major-version deprecation window | Lifecycle of v1 when v2 arrives | Event contract; producers | No policy when v2 is introduced | Before a second major version | Not documented | Open question |
@@ -115,6 +116,50 @@ change any ADR or resolve an unrelated open item.
 - **C-10 — rejection byte budget:** cumulative original raw rejected-body
   bytes (`bodySize`) plus a separate row count; not physical database
   storage footprint. Duplicates increment neither counter.
+
+**M3 specification decisions (owner-authorized 2026-12-07).** These are
+development-only decisions recorded for traceability. They do not close the
+corresponding O1/O2/O7/T5 production questions in §1–§2, do not change any ADR
+status, and do not authorize production use.
+
+- **C-11 — O1 development-only global read access:** for M3, global
+  `audit.read` access is permitted only with `NODE_ENV=development`,
+  `AUDIT_SYNTHETIC_DATA_ONLY=true`, and loopback database, issuer, explicit
+  JWKS (if configured) and broker hosts. Missing attestation or non-loopback
+  infrastructure fails startup. The attestation is an operator assertion; the
+  service cannot prove local data is synthetic. Production startup fails
+  closed until a product-level authorization model is approved. O1 remains a
+  production blocker; no production authorization guarantee is claimed.
+- **C-12 — O2 no read-audit events in M3:** M3 generates no read-audit events.
+  Operational logs are limited to method, route template, status and duration;
+  metrics use bounded resource/status/outcome, authentication-failure and
+  rate-limit labels. Neither is an accountability audit trail; O2 remains a
+  production blocker.
+- **C-13 — O7 development Keycloak realm:** M3 uses a local, clearly labelled
+  development-only Keycloak realm, client and role mapping. Production realm,
+  client, role names and claim placement remain operations-owned and open;
+  production startup refuses development defaults and placeholders.
+- **C-14 — T5 identifier-search deferral:** the unsupported
+  `actorIdentifier` query filter is removed from the unpublished v1 OpenAPI
+  and query API. No raw, plaintext or keyed identifier search is exposed.
+  HMAC identifier storage, sign-off, key management and rotation remain open;
+  a future T5-approved change must add those and the contract together before
+  identifier lookup can be claimed.
+- **C-15 — M3 cursor signing:** cursors are versioned, opaque
+  HMAC-SHA256-signed tokens carrying a 1–64-character key identifier from
+  `[A-Za-z0-9._-]`, ordering, keyed filter fingerprint, public event anchor,
+  exact sort timestamp, issue time and expiry. Signing and fingerprint use distinct domain prefixes over
+  the configured key. `AUDIT_CURSOR_HMAC_KEY` is canonical base64 decoding to at
+  least 32 bytes of cryptographically random key material, stored only in the
+  ignored local `.env` for development, with no hardcoded or fallback key.
+  The optional previous key meets the same decoded-length rule; active/previous
+  key IDs and material are distinct. Verification is constant-time. A
+  configurable TTL applies. New cursors use the active key; the previous key is
+  accepted only until outstanding cursors expire during rotation. Generated
+  cursors stay within the contract's 512-character limit. Invalid, expired,
+  tampered or unknown-key cursors return 400. Both documented sorting modes use
+  the same semantics. Production key management remains operations-owned; no
+  production secret-management infrastructure is specified or invented.
 
 ## 5. Maintenance
 

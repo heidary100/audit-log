@@ -1,13 +1,12 @@
 # Architecture: Containers, Modules and Data Flows
 
 > **Document status:** Proposed — authoritative for the container view,
-> internal module responsibilities and data flows. Last revised 2026-12-06
-> (documentation review: diagram converted to Mermaid, collector shown; no
-> design change). The **M1 foundation is implemented and was accepted by the
-> repository owner on 2026-12-06** (workspace, API scaffold, health/metrics,
-> isolated Compose infrastructure, contract CI, console shell); ingestion,
-> persistence models, the query API and authentication are **not
-> implemented**. For the system-context view, trust
+> internal module responsibilities and data flows. Last revised 2026-12-07
+> (M3 specification: unresolved-identifier HMAC claim corrected to removal;
+> M2 ingestion/persistence accepted for development/synthetic scope). The
+> **M1 foundation and M2 ingestion/persistence are implemented and accepted
+> for development/synthetic scope**; the query API, authentication and full
+> console are **not implemented**. For the system-context view, trust
 > boundaries and failure paths, see the
 > [technical-team review](technical-team-review.md#5-high-level-architecture).
 
@@ -92,8 +91,9 @@ source, and that operations provides one is an **[ASSUMPTION]**
       against the schema, and applies semantic rules (`sequence < total`);
    4. checks that `source.product` and `environment` are allowed for the
       `producerId`;
-   5. normalizes timestamps to UTC, masks sensitive keys, replaces
-      unresolved identifiers with their HMAC, and computes `contentHash`;
+   5. normalizes timestamps to UTC, masks sensitive keys, removes
+      unresolved actor identifiers (no identifier HMAC until T5 is approved),
+      and computes `contentHash`;
    6. inserts with `ON CONFLICT (eventId) DO NOTHING`. Identical
       redeliveries are duplicates; different content is a conflict;
       duplicate batch positions are rejections;

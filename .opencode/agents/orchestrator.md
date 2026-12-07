@@ -1,7 +1,7 @@
 ---
 description: Primary orchestrator for the Admin Audit Logging Service. Plans milestones, delegates to specialist subagents, integrates work, and reports to the owner.
 mode: primary
-model: opencode/deepseek-v4.1-flash-free
+model: opencode-go/deepseek-v4.1-flash
 permissions:
   - action: edit
     resource: "*"

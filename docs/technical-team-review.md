@@ -1,13 +1,13 @@
 # Admin Audit Logging Service — Technical Team Architecture Review
 
 > **Document status:** Proposed — architecture and documentation baseline.
-> The **M1 foundation is implemented and was accepted by the repository owner
-> on 2026-12-06**
-> ([acceptance record](reviews/m1-foundation-acceptance-2026-12-06.md));
-> ingestion, persistence models, the query API, authentication and the full
-> console are **not implemented**. All 12 ADRs remain **Proposed**; M1
-> acceptance is not production-readiness approval and does not approve any
-> ADR. Prepared 2026-12-06; implementation state updated 2026-12-06.
+> The **M1 foundation and M2 ingestion/persistence are implemented and
+> accepted for development/synthetic scope** (M1 accepted 2026-12-06; M2
+> accepted 2026-12-07). The query API, authentication and full console are
+> **not implemented**. All 12 ADRs remain **Proposed**; neither acceptance is
+> production-readiness approval or ADR approval. Prepared 2026-12-06;
+> implementation state updated 2026-12-07 (M3 specification decisions
+> C-11–C-15; query/auth still not implemented).
 
 This is the entry point for the technical team. It explains the problem,
 the proposed architecture and the open decisions in one sitting. It
@@ -267,7 +267,7 @@ Notes:
 | **RabbitMQ** | Durable buffering in a quorum queue; validating `user_id` against the connection user; returning unroutable messages; applying `reject-publish` backpressure; dead-lettering after the delivery limit | Validating content; redaction; querying | [messaging.md §3](messaging.md#3-proposed-topology) |
 | **Ingestion consumer** | Classifying each delivery into one of five outcome classes; acknowledging only after commit; pausing on dependency outages | Retrying permanent rejections; using the broker DLQ for classified rejections | [messaging.md §5–6](messaging.md#5-ingestion-outcomes) |
 | **Producer registry** (static configuration) | Mapping broker identity → `producerId` and allowed `source.product` / `source.environment` | Authenticating producers (the broker does that) | [security.md §2](security.md#2-trusted-producer-identity) |
-| **Validation and redaction** | Size and depth limits; schema and semantic checks; masking sensitive keys; HMAC for unresolved identifiers; content hash | Scanning values or free text for secrets | [event-contract.md §8](event-contract.md#8-validation-layers), [security.md §4–5](security.md#4-redaction-policy) |
+| **Validation and redaction** | Size and depth limits; schema and semantic checks; masking sensitive keys; no plaintext unresolved identifiers; identifier search deferred (T5); content hash | Scanning values or free text for secrets | [event-contract.md §8](event-contract.md#8-validation-layers), [security.md §4–5](security.md#4-redaction-policy) |
 | **Persistence** (Prisma + raw SQL migrations) | Append-only inserts into `audit_events` and `ingestion_rejections`; uniqueness enforced by PostgreSQL | Updates or deletes; caching | [data-model.md](data-model.md) |
 | **Query API** | Read-only `/v1` endpoints; JWT validation and role check; two orderings; deriving batch results on request | Any mutation; serving archived data | [api.md](api.md), [OpenAPI](schemas/openapi.v1.yaml) |
 | **Health and metrics** | Liveness, readiness (PostgreSQL only) and Prometheus exposition | Broker queue metrics (RabbitMQ exports its own) | [api.md §2](api.md#2-endpoints), [messaging.md §9](messaging.md#9-metrics-grafana-integration) |
@@ -298,7 +298,7 @@ sequenceDiagram
   C->>C: resolve producerId from user_id via the producer registry
   C->>C: body size limit, parse with depth limit, schemaVersion, JSON Schema, semantic rules
   C->>C: authorize source.product and source.environment for producerId
-  C->>C: normalize to UTC, mask sensitive keys, HMAC unresolved identifier, compute contentHash
+  C->>C: normalize to UTC, mask sensitive keys, remove unresolved identifier (no HMAC; T5 open), compute contentHash
   alt event accepted
     C->>DB: INSERT audit_events ON CONFLICT (eventId) DO NOTHING, then COMMIT
   else permanent rejection
@@ -495,7 +495,7 @@ flowchart LR
 | Control | Proposed treatment |
 |---|---|
 | Secrets in snapshots and metadata | Recursive, case-insensitive key-based masking with `"[REDACTED]"`; RFC 6901 paths recorded in `redactedPaths`; not switchable |
-| Typed passwords in username fields | For `UNRESOLVED` actors, no plaintext: keyed HMAC-SHA-256 lookup value only. Needs security/privacy sign-off (T5) |
+| Typed passwords in username fields | For `UNRESOLVED` actors, no plaintext is stored; M3 removes the identifier without HMAC (T5 deferred). Identifier search is not part of v1; a future T5-approved change must define HMAC storage, key management/rotation and the contract. |
 | Rejected messages | Parseable payloads are masked across the whole structure; unparseable bodies keep metadata and SHA-256 only |
 | Oversized input | Rejected, never truncated |
 | Logs | No message bodies, snapshot values or rejected payloads |
@@ -517,21 +517,26 @@ flowchart LR
    restricted and every arrival alerts. DLQ TTL and access policy are open
    (T6).
 3. **Rejected payloads can contain an unresolved actor's attempted
-   identifier in plaintext.** HMAC protection applies to accepted events
-   only; rejection masking is key-based and does not cover
-   `actor.identifier`. This is an open gap (finding R-01;
+   identifier in plaintext.** M2 removes accepted unresolved identifiers
+   without HMAC (T5 unsigned) and masks rejected `UNRESOLVED`/indeterminate
+   actor identifiers. Rejected payloads labelled `USER`/`SERVICE` are treated
+   as established and are not masked; that is the documented R-01 residual.
+   This is an open gap (finding R-01;
    [security.md §5](security.md#5-attempted-identities-of-unresolved-actors)).
-4. **Authorization is all-or-nothing** until O1 is decided: any holder of
-   the audit-read role can read every product's events, including personal
-   data.
-5. **Reads are not audited** (O2). The MVP proposes operational access logs
-   only.
+4. **Global read access is development-only.** M3 global `audit.read` access
+   is limited to `NODE_ENV=development`, `AUDIT_SYNTHETIC_DATA_ONLY=true`,
+   loopback hosts and synthetic data. Production startup fails closed until
+   O1 product-level authorization is approved; no production authorization
+   guarantee is claimed.
+5. **Reads are not audited** (O2). M3 generates no read-audit events;
+   operational logs are method/route/status/duration and metrics are bounded
+   resource/status/outcome labels. Neither is an accountability audit trail.
 6. **`/metrics` is unauthenticated.** It relies on network restriction by
    operations.
 7. **Deleted personal data persists in backups** until they expire (T7).
 8. **Tamper evidence is deferred.** Integrity rests on database privileges.
-9. **Production TLS, secret-manager integration and the HMAC key rotation
-   policy are not yet designed** (deferred; T5).
+9. **Production TLS, secret-manager integration and the identifier HMAC
+   key-rotation policy are not yet designed** (deferred; T5).
 
 Authoritative: [security.md](security.md).
 
@@ -539,7 +544,7 @@ Authoritative: [security.md](security.md).
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /v1/events` | Filtered query; `order=occurredAt.desc` (default, for search) or `receivedAt.asc` (incremental traversal); `limit` 1–200 (default 50); opaque cursor bound to its ordering and filters |
+| `GET /v1/events` | Filtered query; `order=occurredAt.desc` (default, for search) or `receivedAt.asc` (incremental traversal); `limit` 1–200 (default 50); versioned HMAC-SHA256-signed opaque cursor with TTL, key identifier and active/previous-key rotation; bound to its ordering and filters. `actorIdentifier` is not a v1 parameter (T5 deferred). |
 | `GET /v1/events/{eventId}` | One stored-event envelope |
 | `GET /v1/producers/{producerId}/batches/{batchId}` | Derived batch result |
 | `GET /health/live`, `GET /health/ready`, `GET /metrics` | Operational; unauthenticated. Readiness checks PostgreSQL only, deliberately not the broker |
@@ -550,15 +555,20 @@ returns only rows older than `now − INGEST_VISIBILITY_LAG_SECONDS`, and that
 lag must exceed the maximum ingestion transaction duration. The maximum is
 enforced by PostgreSQL's `transaction_timeout`, which is why PostgreSQL 17 or
 newer is required. Two consequences: the newest events appear in this
-ordering only after the lag, and the transaction-timeout value does not yet
-have a configuration name or a proposed value (finding R-09).
+ordering only after the lag, and a proposed name/value exists
+(`INGEST_TRANSACTION_TIMEOUT_MS` / 25 s), but R-09 remains open.
 
 **Access-control model (proposed):** a valid Keycloak token plus one
-audit-read role. Errors use RFC 9457 problem details; `401` and `403` are
-distinct. Realm, client, role names and the claim the role is read from are
-open (O7). Product-level scoping (O1) and auditing of reads (O2) are open
-organizational decisions. If scoping is adopted, it must be based on
-`producerId`, never on `source.product`.
+audit-read role. M3 permits global read access only in local development with
+`AUDIT_SYNTHETIC_DATA_ONLY=true` and loopback database, issuer, explicit JWKS
+(if configured) and broker hosts; production startup fails closed until O1
+product-level authorization is approved. The
+synthetic attestation is an operator assertion, not a data inspection. Errors
+use RFC 9457 problem details; `401` and `403` are distinct. Realm, client, role
+names and the claim the role is read from are open (O7). Auditing of reads
+(O2) is open. Identifier search is deferred (T5) and `actorIdentifier` is
+absent from v1. If scoping is adopted, it must be based on `producerId`, never
+on `source.product`.
 
 Authoritative: [api.md](api.md) and [openapi.v1.yaml](schemas/openapi.v1.yaml).
 
@@ -728,7 +738,7 @@ each item must be resolved by, is in
 | O2 | Auditing of reads | Production access-accountability requirement |
 | O3 | Legal retention and holds | No hot deletion or archive expiry can be configured safely |
 | O5 | Mandatory Transactional Outbox | Defines the end-to-end loss guarantee |
-| T5 | HMAC sign-off and key management | Required before storing unresolved identifiers in production |
+| T5 | HMAC sign-off and key management; identifier search deferred | Required before storing unresolved identifiers or exposing identifier lookup in production |
 | T6 | Queue bounds, DLQ TTL and access, rejection budgets | `max-length` / `max-length-bytes` are required in production |
 | T7 | Backup policy (and RPO/RTO, R-03) | Personal data in backups; recovery loses acknowledged events |
 
@@ -810,8 +820,9 @@ stays with the organization.
 - **Q-16** Is the HMAC scheme for unresolved identifiers acceptable, and what
   is the key-rotation policy (T5)? Should it extend to the rejection store
   (R-01)?
-- **Q-17** Is all-or-nothing read access acceptable for the MVP? What scoping
-  is needed for production (O1)? Must reads be audited (O2)?
+- **Q-17** Is product-level read scoping required for production, and what
+  producer/role mapping should replace the M3 development-only global access?
+  Must reads be audited (O2)?
 - **Q-18** Is the key-based redaction deny-list sufficient, given that there
   is no value scanning?
 - **Q-19** What are the legal retention, legal holds and data-subject

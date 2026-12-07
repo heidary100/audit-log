@@ -48,8 +48,9 @@ validating expiring tokens long after publication (see ADR-0012).
 
 ## Security and operational implications
 
-- The role model is a single audit-read role (placeholder `audit.read`) and
-  grants all-or-nothing access until O1 is decided.
+- The role model is a single audit-read role (placeholder `audit.read`). M3
+  grants global access only in local development with synthetic data; production
+  fails closed until product-level authorization (O1) is approved.
 - The JWKS endpoint must be reachable for token validation. The behaviour
   during a Keycloak outage (cached keys and their lifetime) is not yet
   specified.

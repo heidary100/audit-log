@@ -1,7 +1,7 @@
 ---
 description: Frontend implementation subagent: React + Vite + TypeScript audit console with Tailwind, Keycloak OIDC login, and REST API integration.
 mode: subagent
-model: opencode/deepseek-v4.1-flash-free
+model: opencode-go/deepseek-v4.1-flash
 permissions:
   - action: edit
     resource: "*"

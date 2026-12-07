@@ -122,16 +122,49 @@ describe('openapi.v1.yaml ↔ event.v1.schema.json (source-based)', () => {
     const eventSchemaRefs = collectParameters(openapi)
       .map(({ parameter }) => refOf((parameter as { schema?: unknown })['schema']))
       .filter((ref): ref is string => ref !== undefined && ref.startsWith(EVENT_DEFS_PREFIX));
-    // 17 query parameters (from/to/receivedFrom/receivedTo, category, action,
-    // outcome, sourceProduct, sourceEnvironment, actorType, actorId,
-    // actorIdentifier, entityType, entityId, batchId, requestId, correlationId)
-    // + 2 path parameters (eventId, batchId). Update this number when
-    // parameters change intentionally.
-    expect(eventSchemaRefs).toHaveLength(19);
+    // 16 query parameters that reference event-schema $defs (from/to,
+    // receivedFrom/receivedTo, category, action, outcome, sourceProduct,
+    // sourceEnvironment, actorType, actorId, entityType, entityId, batchId,
+    // requestId, correlationId) + 2 path parameters (eventId, batchId).
+    // Inline schemas (order/limit/cursor) and the internal ProducerId ref are
+    // not counted here. `actorIdentifier` is intentionally absent (T5
+    // deferred). Update this number when parameters change intentionally.
+    expect(eventSchemaRefs).toHaveLength(18);
     for (const ref of eventSchemaRefs) {
       const defName = ref.slice(EVENT_DEFS_PREFIX.length);
       expect(eventDefs[defName], `$defs/${defName} must exist in the event schema`).toBeDefined();
     }
+
+    const queryNames = collectParameters(openapi)
+      .filter(({ parameter }) => (parameter as { in?: unknown })['in'] === 'query')
+      .map(({ parameter }) => (parameter as { name?: unknown })['name'])
+      .filter((name): name is string => typeof name === 'string')
+      .sort();
+    expect(queryNames).not.toContain('actorIdentifier');
+    expect(queryNames).toEqual(
+      [
+        'order',
+        'from',
+        'to',
+        'receivedFrom',
+        'receivedTo',
+        'category',
+        'action',
+        'outcome',
+        'producerId',
+        'sourceProduct',
+        'sourceEnvironment',
+        'actorType',
+        'actorId',
+        'entityType',
+        'entityId',
+        'batchId',
+        'requestId',
+        'correlationId',
+        'limit',
+        'cursor',
+      ].sort(),
+    );
   });
 
   it('other event-schema references in the OpenAPI document follow the same $defs form', () => {

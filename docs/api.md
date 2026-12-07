@@ -1,8 +1,8 @@
 # REST API Design
 
 > **Document status:** Proposed — explains the query API. Last revised
-> 2026-12-06 (documentation review: open questions linked to the register;
-> no contract change).
+> 2026-12-07 (M3 specification: `actorIdentifier` removed, HMAC cursor
+> semantics and development-only access documented; no other contract change).
 
 The canonical contract is
 [`schemas/openapi.v1.yaml`](schemas/openapi.v1.yaml) (OpenAPI 3.1, JSON
@@ -72,12 +72,16 @@ metrics (`audit_ingest_paused`, …).
 | `producerId` | Trusted producer identity |
 | `sourceProduct`, `sourceEnvironment` | Claimed source (filter only) |
 | `actorType`, `actorId` | Actor filters |
-| `actorIdentifier` | Exact match; for `UNRESOLVED` actors matched via keyed HMAC ([security.md §5](security.md)) |
 | `entityType`, `entityId` | Entity filters |
 | `batchId` | All stored items of a batch (across producers unless `producerId` is also given) |
 | `requestId`, `correlationId` | Trace-back |
 | `limit` | 1–200, default 50 |
-| `cursor` | Opaque; bound to the ordering and filters it was issued for |
+| `cursor` | Versioned HMAC-signed opaque token; bound to the ordering and filters it was issued for and subject to a configured TTL |
+
+Identifier search is **not part of v1**: the unsupported `actorIdentifier`
+query filter has been removed. Raw, plaintext and keyed identifier lookup
+requires a future T5-approved change (HMAC storage, key management, rotation
+and contract together). `actorType`/`actorId` remain supported.
 
 **Ordering and completeness:**
 
@@ -95,6 +99,26 @@ metrics (`audit_ingest_paused`, …).
   this ordering after the lag ([development.md §4.1](development.md)).
 
 Response: `{ "items": [StoredEvent…], "nextCursor": "…" | null }`.
+
+**Cursor semantics:**
+
+- The cursor is opaque to clients and versioned. It carries an active key
+  identifier, the ordering, a keyed fingerprint of the normalized filters, the
+  exact sort timestamp, the public `eventId` anchor, issue time and expiry.
+- The payload is signed with HMAC-SHA256 using
+  `AUDIT_CURSOR_HMAC_KEY` (canonical base64 decoding to at least 32 bytes of
+  cryptographically random key material). There is no hardcoded or fallback
+  key; the local development secret is stored only in the ignored `.env`.
+- Signature verification is constant-time. Cursors are accepted with the
+  active key and, during rotation, the previous key until their expiry. New
+  cursors always use the active key. Key identifiers are 1–64 characters from
+  `[A-Za-z0-9._-]`; generated cursors stay within the 512-character contract
+  limit.
+- `AUDIT_CURSOR_TTL_SECONDS` configures expiry. A malformed, tampered,
+  expired, unknown-key or filter/order-mismatched cursor returns `400`; the
+  client restarts the query. Both orderings use the same semantics.
+- The cursor does not contain the internal storage row id; the public
+  `eventId` anchor is resolved server-side for the keyset comparison.
 
 ## 5. `GET /v1/producers/{producerId}/batches/{batchId}`
 
@@ -120,7 +144,7 @@ RFC 9457 problem details, media type `application/problem+json`:
 
 | Status | When |
 |---|---|
-| 400 | Invalid parameter, malformed UUID, cursor reused with other ordering/filters |
+| 400 | Invalid parameter, malformed UUID, malformed/expired/tampered cursor, or cursor reused with other ordering/filters |
 | 401 | Missing/invalid/expired token (`WWW-Authenticate` header) |
 | 403 | Authenticated but lacking the audit-read role |
 | 404 | Resource not in hot storage |
@@ -149,3 +173,7 @@ Tracked in the [decision register](decision-register.md):
 5. Rate-limit values (T9).
 6. R-09: configuration name and value for PostgreSQL `transaction_timeout`,
    and a startup check that `INGEST_VISIBILITY_LAG_SECONDS` exceeds it (§4).
+7. T5: identifier search. `actorIdentifier` is intentionally absent from v1
+   while HMAC identifier storage and key management are unsigned. A future
+   T5-approved change must define the HMAC scheme, rotation and contract
+   before any identifier filter is added.
