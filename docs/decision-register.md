@@ -1,15 +1,17 @@
 # Open Decision Register
 
-> **Document status:** Proposed — authoritative list of unresolved
-> organizational and technical decisions. Last revised 2026-12-06. No item
-> in this register has been decided. Owners are recorded only where an
-> existing document names one.
+> **Document status:** Proposed — authoritative list of open and decided
+> organizational and technical decisions. Last revised 2026-12-06. R-05 and
+> C-06 are the decided register items; the M2 specification decisions C-01–C-03
+> are also recorded in §4. All other items remain open. Owners are recorded
+> only where an existing document names one.
 
 This register replaces the open-question tables previously held in
 [mvp-scope.md §5](mvp-scope.md#5-open-questions). The identifiers O1–O8 and
 T1–T13 are unchanged. Findings R-*nn* come from the
-[2026-12-06 documentation review](reviews/documentation-review-2026-12-06.md)
-and have not yet been triaged by the owner.
+[2026-12-06 documentation review](reviews/documentation-review-2026-12-06.md);
+R-05 and C-06 have been decided and moved to §4, and the remaining findings
+are untriaged by the owner.
 
 **Milestones.** Phases follow [development.md §6](development.md#6-phase-map).
 "Before production" means before any production use of the service. Where a
@@ -18,7 +20,7 @@ marked *(derived)* are inferred by this register from the affected
 component and are open to correction.
 
 **Status values:** Open question · Production blocker (an Open question
-that must be resolved before production use).
+that must be resolved before production use) · Decided (see §4).
 
 ## 1. Organizational decisions
 
@@ -54,7 +56,7 @@ Decided by the organization, not by engineering
 | T12 | Major-version deprecation window | Lifecycle of v1 when v2 arrives | Event contract; producers | No policy when v2 is introduced | Before a second major version | Not documented | Open question |
 | T13 | Service and package naming ("centeralize" or "centralize") | Package, image and queue names | Repository; Phase 2 scaffold | Renaming after scaffolding is costlier | Before Phase 2 scaffolding *(derived)* | Owner | Open question |
 
-## 3. Raised by the 2026-12-06 documentation review (untriaged)
+## 3. Raised by the 2026-12-06 documentation review (untriaged except owner-approved R-05 and C-06)
 
 Details, evidence and recommendations:
 [review record](reviews/documentation-review-2026-12-06.md#3-architecture-findings).
@@ -65,12 +67,44 @@ Details, evidence and recommendations:
 | R-02 | Acceptable blast radius of rejection-store exhaustion: global pause, or per-producer budgets, rate limits or queues | Ingestion consumer; RabbitMQ topology; rejection store | One producer can stop audit ingestion organization-wide | Before production *(derived)*; ideally before Phase 4 |
 | R-03 | RPO/RTO and backup mechanism; a statement of the post-commit durability boundary | PostgreSQL operations | Undefined loss on restore | With T7 |
 | R-04 | Whether attributed rejections are archived together with their batch | Archival job | Batch results change after partial archival | Before archival implementation |
-| R-05 | Content-hash input for conflict detection | Persistence; conflict detection | Missed or false `CONFLICTING_EVENT_ID` alerts in edge cases | Phase 3/4 *(derived)* |
 | R-06 | Classification rule when the batch unique index fires for an `eventId` that a concurrent transaction just stored | Persistence | False `INTEGRITY_ERROR` batches | Phase 4 (with the `ON CONFLICT` integration test) |
 | R-09 | Configuration name, value and startup check for `transaction_timeout` relative to `INGEST_VISIBILITY_LAG_SECONDS` | Configuration; query API | The gap-free pagination guarantee rests on an unconfigured value | Phase 4/5 *(derived)* |
 | R-13 | Whether to bound `batch.total` (and similar limits) before v1 is published | Event schema | A later bound is a major version | With O6 |
 
-## 4. Maintenance
+## 4. Decided
+
+**R-05 — Owner-approved for M2/v1 persistence semantics, 2026-12-06.**
+
+**C-06 — Owner-approved broker maximum message size for M2, 2026-12-06.**
+
+| ID | Decision | Decided by | Date | Residual / notes |
+|---|---|---|---|---|
+| R-05 | **Owner-approved for M2/v1 persistence semantics.** The event content hash is calculated after normalization, validation, redaction and unresolved-identifier removal. Differences exclusively in values removed or masked by this processing are treated as equivalent. The first successfully persisted event remains authoritative. | Repository owner | 2026-12-06 | The service cannot detect differences exclusively in values removed by redaction. A deny-list change can also alter the hash of a redelivered original payload and produce a false conflict; that operational residual is documented. This decision does not approve HMAC storage, close T5, or create a guarantee that every difference in the original producer payload is detectable. It does not change any ADR status. |
+| C-06 | **Owner-approved broker maximum message size for M2.** RabbitMQ `max_message_size` is `1048576` bytes (1 MiB). It is a broker-level setting, not a per-queue or per-vhost setting. The application event limit remains 65,536 bytes; a 65,537-byte body is delivered and rejected by application validation, and a body above 1 MiB is refused by the broker before delivery. | Repository owner | 2026-12-06 | The 64 KiB–1 MiB interval is delivered and rejected by the application; it is not claimed to be pre-delivery enforced. The Compose/RabbitMQ configuration change is deferred to implementation. T6 remains open. No ADR status changes. |
+
+**M2 specification decisions (owner-authorized 2026-12-06).** These are
+implementation-scope decisions recorded here for traceability; they do not
+change any ADR or resolve an unrelated open item.
+
+- **C-01 — least-privilege broker accounts:** `audit-bootstrap` provisions
+  topology/accounts only; `audit-producer-dev` publish-only;
+  `audit-consumer-dev` consume-only; runtime never uses administrator
+  credentials; no account carries `impersonator`.
+- **C-02 — idempotent rejection identity:** stable SHA-256 rejection key with
+  `audit-rejection:v1`, tagged length-prefixed principal/message ID and
+  raw-body SHA-256; `reason` excluded; unique key, `ON CONFLICT DO NOTHING`,
+  new-row-only budget increments and duplicate acknowledgement after durable
+  confirmation.
+- **C-03 — canonicalization:** exact `canonicalize@5.1.0` with strict parsing
+  before canonicalization; no bespoke JCS; duplicate keys, invalid UTF-8, lone
+  surrogates, invalid JSON and non-finite values rejected first.
+- **C-07 — coverage boundary:** all first-party production backend source
+  files under `apps/api/src` are in the 100% coverage input; `apps/api/test/
+  support` and `apps/api/scripts` are non-production thin CLI/test wrappers
+  outside the production runtime input; no production source file is excluded,
+  and no coverage-ignore directive or threshold reduction is permitted.
+
+## 5. Maintenance
 
 - When an item is decided, record the decision (and the ADR, if any) here,
   move the row to a "Decided" table with date and decider, and update every

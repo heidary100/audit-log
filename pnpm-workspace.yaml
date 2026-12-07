@@ -1,0 +1,14 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Dependencies allowed to run install scripts (pnpm 12 blocks unreviewed
+# build scripts by default; the allowlist below is reviewed and minimal).
+allowBuilds:
+  "@prisma/engines": true
+  esbuild: true
+  prisma: true
+
+# Fail installation when a dependency has an unreviewed build script instead
+# of silently skipping it.
+strictDepBuilds: true

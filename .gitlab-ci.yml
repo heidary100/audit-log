@@ -1,0 +1,62 @@
+# Admin Audit Logging Service — CI skeleton (M1 foundation).
+# Minimal by design: install -> typecheck -> test -> contract -> lint.
+# No Docker in CI: infra tests (docker compose, DB-backed Prisma smoke test)
+# are local-only; the database-backed tests skip themselves when
+# DATABASE_URL is unreachable.
+#
+# DATABASE_URL here is a placeholder consumed only by `prisma generate`
+# (Prisma 7 requires a datasource URL in prisma.config.ts); CI never connects.
+
+stages:
+  - install
+  - typecheck
+  - test
+  - contract
+  - lint
+
+variables:
+  DATABASE_URL: postgresql://ci:ci-placeholder@127.0.0.1:5433/audit_logs
+
+default:
+  image: node:24-alpine
+  before_script:
+    - corepack enable
+    - corepack prepare pnpm@12.17.0 --activate
+    - pnpm --version
+
+install:
+  stage: install
+  script:
+    - pnpm install --frozen-lockfile
+
+typecheck:
+  stage: typecheck
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm typecheck
+
+test:
+  stage: test
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm test
+
+coverage:
+  stage: test
+  script:
+    - pnpm install --frozen-lockfile
+    # Mandatory 100% gate: fails the pipeline on any metric below 100%
+    # (global AND per file; see apps/api/vitest.config.ts).
+    - pnpm test:coverage
+
+contract:
+  stage: contract
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm contract
+
+lint:
+  stage: lint
+  script:
+    - pnpm install --frozen-lockfile
+    - pnpm lint

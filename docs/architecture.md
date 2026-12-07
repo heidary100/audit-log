@@ -3,8 +3,12 @@
 > **Document status:** Proposed — authoritative for the container view,
 > internal module responsibilities and data flows. Last revised 2026-12-06
 > (documentation review: diagram converted to Mermaid, collector shown; no
-> design change). **Nothing here is implemented.** For the system-context
-> view, trust boundaries and failure paths, see the
+> design change). The **M1 foundation is implemented and was accepted by the
+> repository owner on 2026-12-06** (workspace, API scaffold, health/metrics,
+> isolated Compose infrastructure, contract CI, console shell); ingestion,
+> persistence models, the query API and authentication are **not
+> implemented**. For the system-context view, trust
+> boundaries and failure paths, see the
 > [technical-team review](technical-team-review.md#5-high-level-architecture).
 
 ## 1. Architecture style

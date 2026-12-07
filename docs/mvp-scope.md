@@ -4,8 +4,8 @@
 > criteria and deferred features. Last revised 2026-12-06 (documentation
 > review: open questions moved to the decision register; no scope change).
 
-This document defines the first runnable demo. Implementation starts only
-after the owner approves the architecture baseline. **The MVP is a
+This document defines the first runnable demo. The owner authorized the M1
+foundation scope, and implementation started on 2026-12-06. **The MVP is a
 demonstration slice, not a production release.** The production blockers in
 the [decision register](decision-register.md) remain open after it.
 

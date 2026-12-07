@@ -1,8 +1,12 @@
 # Documentation Index
 
-Documentation for the Admin Audit Logging Service. It is a **proposed
-architecture and documentation baseline awaiting technical-team review**.
-No application code exists, and no ADR has been approved.
+Documentation for the Admin Audit Logging Service. The architecture and
+documentation baseline is **Proposed**; the **M1 foundation is implemented
+and was accepted by the repository owner on 2026-12-06**
+([acceptance record](reviews/m1-foundation-acceptance-2026-12-06.md)).
+Acceptance is not production-readiness approval and approves no ADR.
+Ingestion, the query API, authentication and the full console are not
+implemented. All ADRs remain Proposed.
 
 ## Start here
 
@@ -83,6 +87,7 @@ Other documents summarize and link to it.
 | [adr/](adr/) | Architecture decision records 0001–0012 | Proposed (all) |
 | [reviews/phase-1.5-resolution.md](reviews/phase-1.5-resolution.md) | Phase 1.5 findings (F-*nn*), decisions (D-*nn*), validation evidence | Historical record |
 | [reviews/documentation-review-2026-12-06.md](reviews/documentation-review-2026-12-06.md) | Findings R-*nn*, documentation changes, external verification | Review record |
+| [reviews/m1-foundation-acceptance-2026-12-06.md](reviews/m1-foundation-acceptance-2026-12-06.md) | M1 acceptance: scope, independent reviews, verification, production blockers | Historical record |
 
 ## Maintenance rules
 

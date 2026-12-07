@@ -1,0 +1,12 @@
+# Contract linting for docs/schemas/openapi.v1.yaml.
+# Always pass this config explicitly: Redocly silently auto-discovers a
+# redocly.yaml in the working directory (docs/reviews/phase-1.5-resolution.md §6.3).
+extends:
+  - recommended
+rules:
+  no-invalid-media-type-examples:
+    severity: error
+    allowAdditionalProperties: true
+  no-invalid-schema-examples:
+    severity: error
+    allowAdditionalProperties: true

@@ -1,0 +1,39 @@
+import { defineConfig } from 'vitest/config';
+
+/**
+ * Tests run against the tsc-emitted JavaScript in dist-test/ (see
+ * tsconfig.test.json): TypeScript decorators compile to tslib helpers that
+ * live in node_modules, so coverage measures first-party logic only, without
+ * transform-injected helper branches (the OXC/esbuild decorator helpers emit
+ * `typeof X === "undefined" ? Object : X` guards whose `Object` arm can never
+ * execute — those made per-file 100% branch coverage unreachable).
+ *
+ * Source maps remap the report back to the .ts paths; coverage include /
+ * exclude match the emitted .js files (excludeAfterRemap: false, the
+ * vitest 5 default), while thresholds apply per remapped .ts file.
+ */
+export default defineConfig({
+  test: {
+    environment: 'node',
+    globals: false,
+    include: ['dist-test/src/**/*.spec.js', 'dist-test/test/**/*.{spec,e2e-spec}.js'],
+    env: {
+      NODE_ENV: 'test',
+      PORT: '3100',
+    },
+    coverage: {
+      provider: 'v8',
+      include: ['dist-test/src/**/*.js'],
+      exclude: ['dist-test/src/**/*.spec.js', 'dist-test/src/generated/**'],
+      excludeAfterRemap: false,
+      reporter: ['text', 'html'],
+      thresholds: {
+        statements: 100,
+        lines: 100,
+        functions: 100,
+        branches: 100,
+        perFile: true,
+      },
+    },
+  },
+});

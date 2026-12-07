@@ -1,0 +1,81 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "opencode/deepseek-v4.1-flash-free",
+  "default_agent": "orchestrator",
+  "permissions": [
+    { "action": "shell", "resource": "git add *", "effect": "deny" },
+    { "action": "shell", "resource": "git commit*", "effect": "deny" },
+    { "action": "shell", "resource": "git push*", "effect": "deny" },
+    { "action": "shell", "resource": "git reset*", "effect": "deny" },
+    { "action": "shell", "resource": "git rebase*", "effect": "deny" },
+    { "action": "shell", "resource": "git switch*", "effect": "deny" },
+    { "action": "shell", "resource": "git checkout*", "effect": "deny" },
+    { "action": "shell", "resource": "git branch*", "effect": "deny" },
+    { "action": "shell", "resource": "git stash*", "effect": "deny" },
+    { "action": "shell", "resource": "git tag*", "effect": "deny" },
+    { "action": "shell", "resource": "git clean*", "effect": "deny" },
+    { "action": "shell", "resource": "npm publish*", "effect": "deny" },
+    { "action": "shell", "resource": "pnpm publish*", "effect": "deny" },
+    { "action": "shell", "resource": "docker volume rm*", "effect": "deny" },
+    { "action": "shell", "resource": "docker compose down -v*", "effect": "deny" },
+    { "action": "shell", "resource": "docker compose down --volumes*", "effect": "deny" },
+    { "action": "skill", "resource": "*", "effect": "deny" }
+  ],
+  "agents": {
+    "orchestrator": {
+      "permissions": [
+        { "action": "shell", "resource": "git add *", "effect": "ask" },
+        { "action": "shell", "resource": "git commit *", "effect": "ask" },
+        { "action": "skill", "resource": "spec-workflow", "effect": "allow" },
+        { "action": "skill", "resource": "audit-service-backend", "effect": "allow" },
+        { "action": "skill", "resource": "audit-service-console", "effect": "allow" },
+        { "action": "skill", "resource": "openspec", "effect": "allow" },
+        { "action": "skill", "resource": "openspec-propose", "effect": "allow" },
+        { "action": "skill", "resource": "openspec-explore", "effect": "allow" },
+        { "action": "skill", "resource": "openspec-apply-change", "effect": "allow" },
+        { "action": "skill", "resource": "openspec-update-change", "effect": "allow" },
+        { "action": "skill", "resource": "openspec-sync-specs", "effect": "allow" },
+        { "action": "skill", "resource": "openspec-archive-change", "effect": "allow" }
+      ]
+    },
+    "backend-builder": {
+      "permissions": [
+        { "action": "skill", "resource": "spec-workflow", "effect": "allow" },
+        { "action": "skill", "resource": "audit-service-backend", "effect": "allow" },
+        { "action": "skill", "resource": "openspec", "effect": "allow" },
+        { "action": "skill", "resource": "openspec-explore", "effect": "allow" },
+        { "action": "skill", "resource": "openspec-apply-change", "effect": "allow" }
+      ]
+    },
+    "frontend-builder": {
+      "permissions": [
+        { "action": "skill", "resource": "spec-workflow", "effect": "allow" },
+        { "action": "skill", "resource": "audit-service-console", "effect": "allow" },
+        { "action": "skill", "resource": "frontend-design", "effect": "allow" },
+        { "action": "skill", "resource": "ui-ux-pro-max", "effect": "allow" },
+        { "action": "skill", "resource": "ui-styling", "effect": "allow" },
+        { "action": "skill", "resource": "ui-taste", "effect": "allow" },
+        { "action": "skill", "resource": "web-design-guidelines", "effect": "allow" },
+        { "action": "skill", "resource": "vercel-react-best-practices", "effect": "allow" },
+        { "action": "skill", "resource": "openspec", "effect": "allow" },
+        { "action": "skill", "resource": "openspec-explore", "effect": "allow" },
+        { "action": "skill", "resource": "openspec-apply-change", "effect": "allow" }
+      ]
+    },
+    "qa-reviewer": {
+      "permissions": [
+        { "action": "skill", "resource": "spec-workflow", "effect": "allow" },
+        { "action": "skill", "resource": "audit-service-backend", "effect": "allow" },
+        { "action": "skill", "resource": "audit-service-console", "effect": "allow" },
+        { "action": "skill", "resource": "openspec", "effect": "allow" },
+        { "action": "skill", "resource": "openspec-explore", "effect": "allow" }
+      ]
+    },
+    "security-reviewer": {
+      "permissions": [
+        { "action": "skill", "resource": "audit-service-backend", "effect": "allow" },
+        { "action": "skill", "resource": "openspec", "effect": "allow" }
+      ]
+    }
+  }
+}

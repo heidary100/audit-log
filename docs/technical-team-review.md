@@ -1,10 +1,13 @@
 # Admin Audit Logging Service — Technical Team Architecture Review
 
-> **Document status:** Proposed — architecture and documentation baseline
-> awaiting technical-team review. **Nothing is implemented:** there is no
-> application code, package manifest, container definition or deployed
-> service. All 12 ADRs are **Proposed**; nothing has been approved.
-> Prepared 2026-12-06.
+> **Document status:** Proposed — architecture and documentation baseline.
+> The **M1 foundation is implemented and was accepted by the repository owner
+> on 2026-12-06**
+> ([acceptance record](reviews/m1-foundation-acceptance-2026-12-06.md));
+> ingestion, persistence models, the query API, authentication and the full
+> console are **not implemented**. All 12 ADRs remain **Proposed**; M1
+> acceptance is not production-readiness approval and does not approve any
+> ADR. Prepared 2026-12-06; implementation state updated 2026-12-06.
 
 This is the entry point for the technical team. It explains the problem,
 the proposed architecture and the open decisions in one sitting. It

@@ -1,0 +1,12 @@
+// Prisma 7 configuration (CLI-only; the runtime client uses a driver adapter).
+// The datasource URL comes from the repository-root .env (see prisma.config.ts).
+// The real domain schema (audit_events, ingestion_rejections) lands in Phase 3.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}

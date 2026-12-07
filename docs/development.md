@@ -3,8 +3,9 @@
 > **Document status:** Proposed — authoritative for repository conventions,
 > the local environment plan, the toolchain baseline, the testing strategy
 > and the phase map. Last revised 2026-12-06 (documentation review:
-> repository facts and vocabulary updated; toolchain unchanged). Applies
-> from the documentation phase onward.
+> repository facts and vocabulary updated; toolchain unchanged; the M1
+> foundation now exists — see §6). Applies from the documentation phase
+> onward.
 
 ## 1. Repository conventions
 
@@ -16,9 +17,16 @@
   - No branch is created, deleted or switched without the repository
     owner's approval.
 - **Commits and pushes:** nothing is committed or pushed without explicit
-  approval from the repository owner.
-  When committing is allowed, use conventional commit messages
-  (`docs: …`, `feat: …`, `fix: …`) — this convention is proposed.
+  approval from the repository owner. When the owner authorizes a checkpoint,
+  use the Jira conventional subject
+  `<type>(<JIRA-KEY>): <imperative summary>` — for example
+  `feat(AUDIT-REF): establish audit service foundation`. Derive the ticket from
+  the branch convention (`feature/AUDIT-…` → `AUDIT-REF`); if no ticket is
+  unambiguous, ask the owner. Do not rewrite historical commits to add Jira
+  references.
+  - One-time hook activation (only when no existing custom `core.hooksPath`):
+    `git config core.hooksPath .githooks`
+  - The `.githooks/commit-msg` hook rejects a subject without a valid Jira key.
 - **Approval workflow:** the repository owner reviews and approves all
   implementation decisions. Documents mark their status with the
   [status vocabulary](README.md#status-vocabulary) (`[CONFIRMED]`,
@@ -39,6 +47,7 @@ Proposed isolated environment via Docker Compose:
 | PostgreSQL | `postgres:18.7` (**proposed** in §3, pending owner approval; PostgreSQL 17+ provides `transaction_timeout`, required for the visibility horizon in [api.md §4](api.md)) | `5433` | `5432` is occupied by an unrelated container |
 | RabbitMQ | `rabbitmq:4.4.1-management` (**proposed** in §3, pending owner approval; ≥ 4.3 required for quorum-queue `nack` semantics in [messaging.md §6](messaging.md)) | `5672` / `15672` | Currently free on this machine |
 | Service | to be built | `3100` | `3000` is occupied by an unrelated container |
+| Console (dev server) | Vite 8 | `5174` | `5173` is occupied by an unrelated container |
 
 Rules:
 
@@ -77,10 +86,12 @@ Rules:
 
 ## 3. Toolchain (proposed baseline pending owner approval)
 
-The following versions are a **proposed baseline pending owner approval**. No
-package manifests, lockfiles, Dockerfiles, Compose files, or application code
-exist yet, and no toolchain components are installed in the repository until
-Phase 2 is approved.
+The following versions are the **implementation baseline used by the M1
+foundation**. They remain a **proposed baseline pending formal owner
+approval** (T10); the owner authorized M1 implementation on this baseline.
+Package manifests, lockfiles, Compose files and application code now exist
+from M1; the canonical contracts remain under `docs/schemas/` and are not
+duplicated.
 
 | Component | Proposed baseline (pending owner approval) | Compatibility rationale and lifecycle notes |
 |---|---|---|
@@ -202,12 +213,16 @@ not merely restate the intended guarantee.
 | 1.6.1 | Toolchain version correction |
 | 1.6.2 | NestJS 12, Prisma 7, TypeScript 6, ESM and Vitest alignment |
 | — | Documentation review for technical-team presentation, 2026-12-06 ([record](reviews/documentation-review-2026-12-06.md)) |
-| 2 | Scaffolding: NestJS app, toolchain pins, Compose environment, CI skeleton (requires approval) |
+| 2 | Scaffolding: NestJS app, toolchain pins, Compose environment, CI skeleton (**implemented as the M1 foundation, 2026-12-06; accepted by the owner 2026-12-06**) |
 | 3 | Data foundation: Prisma schema, migration, indexes |
 | 4 | Ingestion slice: RabbitMQ consumer, validation, redaction, dedupe |
 | 5 | Query slice: REST API, Keycloak auth, pagination |
 | 6 | Batch semantics and simulated auth events |
 | 7 | Hardening, metrics, tests, docs refresh |
+
+The owner's implementation milestones map onto these phases: M1 =
+foundation (Phase 2), M2 = ingestion (Phases 3–4), M3 = query and
+authentication (Phase 5), M4 = web console, M5 = end-to-end acceptance.
 
 Phases 2 and later are proposals; the repository owner decides scope and
 order. Phase 2 needs owner approval of the baseline (or of specific ADRs)

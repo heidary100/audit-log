@@ -1,0 +1,30 @@
+{
+  "name": "admin-log-contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Contract tests for docs/schemas/event.v1.schema.json and docs/schemas/openapi.v1.yaml",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "lint:openapi": "redocly lint ../../docs/schemas/openapi.v1.yaml --config ../../redocly.yaml",
+    "bundle:openapi": "redocly bundle ../../docs/schemas/openapi.v1.yaml --config ../../redocly.yaml --ext json --output dist/openapi.v1.bundle.json",
+    "lint:bundle": "redocly lint dist/openapi.v1.bundle.json --config ../../redocly.yaml",
+    "contract": "pnpm run lint:openapi && pnpm run bundle:openapi && pnpm run lint:bundle && pnpm run test"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.87.0",
+    "@types/node": "24.19.4",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "eslint": "10.16.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}

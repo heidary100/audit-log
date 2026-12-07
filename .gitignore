@@ -4,6 +4,7 @@ node_modules/
 # Build output
 dist/
 build/
+dist-test/
 
 # Test output
 coverage/
@@ -36,3 +37,6 @@ Thumbs.db
 # Temporary files
 tmp/
 temp/
+
+# Prisma generated client (regenerate with `pnpm -C apps/api prisma:generate`)
+apps/api/src/generated/

@@ -1,0 +1,21 @@
+{
+  "name": "centeralize-admin-logs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Admin Audit Logging Service — pnpm workspace root (backend, contracts, web console)",
+  "type": "module",
+  "packageManager": "pnpm@12.17.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:coverage": "pnpm -r --if-present test:coverage",
+    "contract": "pnpm --filter admin-log-contracts contract",
+    "lint": "pnpm -r lint"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "2.3.0"
+  }
+}

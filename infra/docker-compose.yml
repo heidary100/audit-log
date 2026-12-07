@@ -1,0 +1,64 @@
+# Admin Audit Logging Service — isolated local development infrastructure.
+#
+# Own network, own volumes, own credentials: NEVER shared with the unrelated local
+# containers (other-postgres, other-redis, ...). All ports bind to loopback only.
+#
+# Credentials come from the repository root `.env` (copy `.env.example`); the
+# inline defaults below are development-only and are used when a variable is
+# unset. See infra/README.md.
+
+name: audit-infra
+
+services:
+  postgres:
+    image: postgres:18.7
+    container_name: audit-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-audit}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-audit_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-audit_logs}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      # PostgreSQL 18 images store data in a major-version subdirectory under
+      # /var/lib/postgresql (pg_ctlcluster layout); mounting the parent keeps
+      # the layout compatible (docker-library/postgres#1259).
+      - audit-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+    networks:
+      - audit-net
+
+  rabbitmq:
+    image: rabbitmq:4.4.1-management
+    container_name: audit-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-audit}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-audit_dev_password}
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - audit-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - audit-net
+
+volumes:
+  audit-postgres-data:
+  audit-rabbitmq-data:
+
+networks:
+  audit-net:
+    driver: bridge

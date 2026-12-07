@@ -4,10 +4,13 @@ Centralized administrative audit logging for internal products: one service
 that ingests, stores and serves audit events produced by administrative
 operations across the organization's systems.
 
-> **Status:** proposed architecture and documentation baseline (Phases
-> 1–1.6.2, plus the 2026-12-06 documentation review), **awaiting
-> technical-team review**. No application code, package manifest or
-> infrastructure exists yet. All ADRs are *Proposed*; nothing is approved.
+> **Status:** architecture and documentation baseline (Phases 1–1.6.2, plus
+> the 2026-12-06 documentation review) with the **M1 foundation implemented**
+> (pnpm workspace, NestJS API scaffold with health/metrics, isolated Docker
+> Compose infrastructure, contract CI, React console scaffold). Ingestion,
+> query API, authentication and the full console are **not implemented yet**.
+> All ADRs remain *Proposed*; nothing is approved beyond the M1 implementation
+> scope.
 >
 > **Start here:** [Technical team architecture review](docs/technical-team-review.md).
 
@@ -69,28 +72,51 @@ All ADRs remain *Proposed* pending owner approval.
 
 ```text
 .
-├── .env.example          # Planned configuration names; safe placeholders only
-├── .gitignore
-├── README.md
-└── docs/
-    ├── README.md                 # Documentation index, status vocabulary
-    ├── technical-team-review.md  # Entry point for the technical team
-    ├── decision-register.md      # Open decisions (O1–O8, T1–T13, R-items)
-    ├── requirements.md
-    ├── event-contract.md
-    ├── architecture.md
-    ├── messaging.md
-    ├── security.md
-    ├── data-model.md
-    ├── api.md
-    ├── retention.md
-    ├── mvp-scope.md
-    ├── development.md
-    ├── adr/              # Architecture decision records (0001–0012)
-    ├── reviews/          # Review records
-    └── schemas/          # Canonical machine-readable contracts
-        ├── event.v1.schema.json
-        └── openapi.v1.yaml
+├── .opencode/            # Project agents and skills (orchestrator, builders, reviewers)
+├── AGENTS.md             # Permanent engineering rules (spec-first, skills, 100% coverage)
+├── apps/
+│   ├── api/              # NestJS 12 modular monolith (M1 foundation: health, metrics, Prisma)
+│   └── console/          # React + Vite + Tailwind audit console (M1 scaffold)
+├── packages/
+│   └── contracts/        # Ajv/Redocly contract suites against docs/schemas
+├── infra/                # Isolated Docker Compose (PostgreSQL 5433, RabbitMQ 5672/15672)
+├── docs/                 # Architecture, requirements, contracts, ADRs, reviews
+├── .env.example          # Configuration names; safe development placeholders only
+├── package.json          # pnpm workspace root (toolchain pins)
+├── pnpm-workspace.yaml
+└── tsconfig.base.json
+```
+
+## Current implementation state (M1 foundation)
+
+Implemented and verified locally:
+
+- pnpm workspace: Node.js 24, pnpm 12.17.0, TypeScript 6.0.3 strict,
+  ESM/NodeNext, Vitest.
+- NestJS 12 API scaffold with `/health/live`, `/health/ready`
+  (PostgreSQL-only readiness) and `/metrics`.
+- Isolated Compose infrastructure: PostgreSQL 18.7 on `127.0.0.1:5433`,
+  RabbitMQ 4.4.1 on `127.0.0.1:5672` / `15672`, project-owned volumes.
+- Contract CI: Ajv 2020-12 strict and Redocly; cross-contract checks read the
+  OpenAPI source directly.
+- React 19 + Vite 8 console scaffold on `127.0.0.1:5174` (Keycloak wiring,
+  themes, API client skeleton, UI states).
+- Backend coverage gate: 100% statements, lines, functions and branches,
+  globally and per file.
+
+**Not implemented:** ingestion, producer identity, redaction, persistence
+models, query API, Keycloak realm and the full console (filters, pagination,
+batch and detail views).
+
+Local quick start (development only):
+
+```bash
+cp .env.example .env
+docker compose -f infra/docker-compose.yml up -d
+pnpm install
+pnpm typecheck && pnpm test && pnpm test:coverage && pnpm contract && pnpm lint
+pnpm -C apps/api start        # http://127.0.0.1:3100
+pnpm -C apps/console dev      # http://127.0.0.1:5174
 ```
 
 ## Conventions
