@@ -2,8 +2,9 @@
 
 > **Document status:** Proposed — authoritative for tables, constraints,
 > the insert flow, the batch-derivation algorithm and database roles. Last
-> revised 2026-12-06 (documentation review: notes R-05, R-06 and R-09
-> added; no schema change). **Nothing is implemented; no migrations exist.**
+> revised 2026-12-07 (M2 implementation sync: `rejectionKey`, approved R-05
+> semantics, R-01 masking; no contract change). The M2 Prisma model and raw
+> SQL migration now implement this shape; all ADRs remain Proposed.
 
 This is the storage shape that the Prisma schema will express in Phase 3.
 The producer contract is [event-contract.md](event-contract.md); this
@@ -46,7 +47,7 @@ fields.
 | `actorType` | enum | Projection |
 | `actorId` | text, nullable | Projection |
 | `actorIdentifier` | text, nullable | Plaintext only for `USER`/`SERVICE` actors |
-| `actorIdentifierHmac` | bytea, nullable | Keyed one-way lookup value for `UNRESOLVED` actors ([security.md §5](security.md)); plaintext not stored |
+| `actorIdentifierHmac` | bytea, nullable | Keyed one-way lookup value for `UNRESOLVED` actors ([security.md §5](security.md)); plaintext not stored. **M2: always NULL; T5 remains open.** |
 | `entityType`, `entityId` | text, nullable | Projections |
 | `requestId`, `correlationId` | text, nullable | Projections |
 | `batchId` | uuid, nullable | Projection |
@@ -91,7 +92,8 @@ and has explicit retention ([security.md §4.1](security.md), §3.1 below).
 | `batchId` | uuid, nullable | Only if parsed and valid — attributes the rejection to a batch |
 | `bodySha256` | bytea (32), not null | Hash of the raw body bytes |
 | `bodySize` | int, not null | Raw size in bytes |
-| `redactedPayload` | jsonb, nullable | Parseable payloads only, after mandatory **recursive deny-list key masking across the entire parsed payload** (every matching key at any depth is replaced with `"[REDACTED]"`); null for oversized, malformed or too-deep bodies (raw bytes are never stored) |
+| `redactedPayload` | jsonb, nullable | Parseable payloads only, after mandatory **recursive deny-list key masking across the entire parsed payload** (every matching key at any depth is replaced with `"[REDACTED]"`) and R-01 masking of an `UNRESOLVED`/indeterminate actor identifier; null for oversized, malformed or too-deep bodies (raw bytes are never stored) |
+| `rejectionKey` | bytea (32), not null, **unique** | Stable idempotency identity: `SHA-256("audit-rejection:v1" || tagged length-prefixed principal || tagged length-prefixed AMQP messageId || rawBodySha256)`. `reason` is not part of the key; a classification change does not create a second row |
 
 Reasons: `PAYLOAD_TOO_LARGE`, `MALFORMED_JSON`, `NESTING_TOO_DEEP`,
 `MISSING_PRODUCER_IDENTITY`, `UNKNOWN_PRODUCER`,
@@ -99,12 +101,17 @@ Reasons: `PAYLOAD_TOO_LARGE`, `MALFORMED_JSON`, `NESTING_TOO_DEEP`,
 `BATCH_SEQUENCE_OUT_OF_RANGE`, `PRODUCT_NOT_AUTHORIZED`,
 `CONFLICTING_EVENT_ID`, `DUPLICATE_BATCH_SEQUENCE`, `PROCESSING_FAILED`.
 
-Indexes: (`receivedAt`), (`reason`, `receivedAt`), (`producerId`, `batchId`),
-(`eventId`). The table is append-only and not exposed by the v1 API; access
-is an operations function. A redacted payload is not byte-identical to the
-original; reprocessing (deferred tool) must keep transformations idempotent
-and must reuse the recorded `producerId`, never re-derive it from a
-republished message.
+Indexes: unique (`rejectionKey`), (`receivedAt`), (`reason`, `receivedAt`),
+(`producerId`, `batchId`), (`eventId`). The insert uses
+`ON CONFLICT ("rejectionKey") DO NOTHING` and confirms an existing row by key
+before a duplicate rejection is acknowledged. The table is append-only and not
+exposed by the v1 API; access is an operations function. `bodySha256` and
+`rejectionKey` are ingestion/operations evidence only: they are not logged as
+payload values, not used as metric labels, not treated as secrets or
+authentication tokens, and the M3 query API must not expose them. A redacted
+payload is not byte-identical to the original; reprocessing (deferred tool)
+must keep transformations idempotent and must reuse the recorded `producerId`,
+never re-derive it from a republished message.
 
 ### 3.1 Bounded storage, backpressure, and retention
 
@@ -117,7 +124,13 @@ republished message.
   configuration, with Prometheus alert thresholds set below the hard limits
   ([security.md §4.1](security.md), [messaging.md §9](messaging.md)). Numeric
   values are **[OPEN]** owner/operations decisions (T6/T9), not hardcoded
-  business limits.
+  business limits. The byte budget is the cumulative sum of the original raw
+  rejected-body bytes (`bodySize`), not the physical row footprint; for
+  hash-only rejections this is deliberately conservative and may pause earlier
+  than the stored byte volume alone would imply. Row and byte counters
+  increment only for a newly stored rejection row; duplicates increment
+  neither. The operator startup gate refuses to start the consumer while the
+  seeded budget remains hard-paused.
 - **No ack without durable persistence:** if the rejection row cannot be
   committed (database unavailable, disk/tablespace exhausted, or a hard
   budget reached), the consumer must not acknowledge or discard the RabbitMQ
@@ -208,7 +221,7 @@ by step 3 if it does, and include this case in the Phase 4 test.
 |---|---|---|
 | `audit_migrator` | Owns schema; DDL | Prisma migrations only (`DATABASE_MIGRATION_URL`) |
 | `audit_app` | `INSERT`, `SELECT` on `audit_events`, `ingestion_rejections`; sequence usage; **no** `UPDATE`/`DELETE`/DDL | Running service (`DATABASE_URL`) |
-| `audit_archiver` | `SELECT`, `DELETE` on both tables | Future archival job only |
+| `audit_archiver` | `SELECT`, `DELETE` on both tables | Future archival job only; **deferred** — M2 creates no archiver role or grants |
 
 ## 7. Open questions
 
@@ -217,18 +230,20 @@ by step 3 if it does, and include this case in the Phase 4 test.
 - Whether additional `event` fields need typed columns (e.g. `traceId`).
 - Legal retention/hold requirements may extend the explicit 90-day rejection
   hot window (§3.1).
-- **R-05:** `contentHash` is computed over the canonical event *after*
-  redaction and removal of an unresolved `identifier`. As a result:
-  - two deliveries that differ only in masked values, or only in the
-    attempted identifier, hash identically and are treated as duplicates;
-  - a change to the redaction deny-list between an original delivery and
-    its redelivery produces different hashes for identical messages, and so
-    a false `CONFLICTING_EVENT_ID`.
+- **R-05 (owner-approved for M2/v1, 2026-12-06):** `contentHash` is computed
+  over the canonical event *after* normalization, validation, redaction and
+  removal of an unresolved `identifier`. Differences exclusively in removed or
+  masked values are therefore treated as equivalent; the first successfully
+  persisted event remains authoritative. The residual is explicit:
+  - a change to the redaction deny-list between an original delivery and its
+    redelivery produces different hashes for identical messages, and so a
+    false `CONFLICTING_EVENT_ID`;
+  - the service does not claim that every difference in the original producer
+    payload is detectable.
 
-  Stored data is unaffected; only the conflict alerts are. Options to decide
-  include adding `actorIdentifierHmac` to the hash input and recording a
-  deny-list version. A hash over unredacted content would introduce its own
-  exposure.
+  This approval does not approve HMAC storage, close T5, or guarantee
+  post-commit durability. Stored data is unaffected; only conflict
+  classification/alerts are.
 - **R-09:** the gap-free `receivedAt.asc` traversal requires PostgreSQL
   `transaction_timeout` to be lower than `INGEST_VISIBILITY_LAG_SECONDS`
   ([api.md §4](api.md#4-get-v1events)). The timeout has no configuration

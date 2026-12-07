@@ -1,0 +1,30 @@
+import { config as loadEnv } from 'dotenv';
+import { resolve } from 'node:path';
+import { defineConfig } from 'vitest/config';
+
+// Integration tests use the real project PostgreSQL URLs from the repository
+// root .env; the unit-test config deliberately uses CI placeholders.
+loadEnv({
+  path: [
+    resolve(process.cwd(), '../../.env.operator'),
+    resolve(process.cwd(), '../../.env'),
+    resolve(process.cwd(), '.env'),
+  ],
+  quiet: true,
+});
+
+export default defineConfig({
+  test: {
+    environment: 'node',
+    globals: false,
+    include: ['dist-test/test/integration/**/*.spec.js'],
+    // Integration files share one project database and some touch catalogs
+    // and roles; run them sequentially to avoid cross-file catalog races.
+    fileParallelism: false,
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
+    coverage: {
+      enabled: false,
+    },
+  },
+});

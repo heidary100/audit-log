@@ -2,9 +2,9 @@
 
 > **Document status:** Proposed — authoritative list of open and decided
 > organizational and technical decisions. Last revised 2026-12-06. R-05 and
-> C-06 are the decided register items; the M2 specification decisions C-01–C-03
-> are also recorded in §4. All other items remain open. Owners are recorded
-> only where an existing document names one.
+> C-06 are the decided register items; the M2 specification decisions
+> C-01–C-03 and C-07–C-10 are also recorded in §4. All other items remain
+> open. Owners are recorded only where an existing document names one.
 
 This register replaces the open-question tables previously held in
 [mvp-scope.md §5](mvp-scope.md#5-open-questions). The identifiers O1–O8 and
@@ -103,6 +103,18 @@ change any ADR or resolve an unrelated open item.
   support` and `apps/api/scripts` are non-production thin CLI/test wrappers
   outside the production runtime input; no production source file is excluded,
   and no coverage-ignore directive or threshold reduction is permitted.
+- **C-08 — topology verification split:** the operator/bootstrap management
+  verifier checks exchange/queue properties, arguments, DLX/DLQ configuration
+  and bindings before consumer startup; the runtime consumer performs
+  existence-only passive checks with no management permission and never
+  mutates topology.
+- **C-09 — hard-budget recovery:** operator raises the configured budget and
+  recreates the consumer process; startup recalculates existing usage and
+  resumes only if the new limits permit; no runtime control API, automatic
+  deletion, automatic increase or auto-resume.
+- **C-10 — rejection byte budget:** cumulative original raw rejected-body
+  bytes (`bodySize`) plus a separate row count; not physical database
+  storage footprint. Duplicates increment neither counter.
 
 ## 5. Maintenance
 

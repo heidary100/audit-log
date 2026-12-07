@@ -507,7 +507,7 @@ flowchart LR
 |---|---|---|
 | `audit_migrator` | Owns the schema; DDL | Migrations only |
 | `audit_app` | `INSERT`, `SELECT` on both tables | Running service |
-| `audit_archiver` | `SELECT`, `DELETE` on both tables | Future archival job only |
+| `audit_archiver` | `SELECT`, `DELETE` on both tables | Future archival job only; **deferred** — M2 creates no archiver role or grants |
 
 ### 11.4 Security limitations (not hidden)
 
@@ -744,7 +744,7 @@ has been decided.
 | R-02 | Important | One faulty or malicious producer can exhaust the shared rejection budget and pause ingestion for **all** producers, pushing backpressure to every product |
 | R-03 | Important | No RPO/RTO; a database restore permanently loses acknowledged events |
 | R-04 | Minor | Attributed rejections are not archived together with their batch |
-| R-05 | Minor | `contentHash` is computed after redaction: differences only in redacted values are not detected, and deny-list changes can cause false conflicts |
+| R-05 | Minor | `contentHash` is computed after redaction: differences only in redacted values are not detected, and deny-list changes can cause false conflicts. **Owner-approved for M2/v1 on 2026-12-06** with the first persisted event authoritative; the residual remains explicit. This is not HMAC/T5 approval |
 | R-06 | Minor | Concurrent duplicate deliveries of a batch item may be misclassified as `DUPLICATE_BATCH_SEQUENCE` |
 | R-09 | Minor | `transaction_timeout` has no configuration name or value, although the pagination guarantee depends on it |
 | R-13 | Minor | Bounding `batch.total` after producers adopt v1 would be a breaking (major) contract change |

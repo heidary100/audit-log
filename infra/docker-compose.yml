@@ -45,6 +45,8 @@ services:
       - "127.0.0.1:15672:15672"
     volumes:
       - audit-rabbitmq-data:/var/lib/rabbitmq
+      # Broker-level max_message_size = 1048576 (C-06). Not per-queue/vhost.
+      - ./rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s

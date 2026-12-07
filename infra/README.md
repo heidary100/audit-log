@@ -21,30 +21,39 @@ in `docs/api.md` §4 depends on. RabbitMQ 4.4.1 (≥ 4.3 required) provides the
 quorum-queue `nack` semantics in `docs/messaging.md` §6. The management UI is
 for local inspection only.
 
-## Credentials
+## Credentials: runtime vs operator/test
 
-Credentials are sourced from the repository **root** `.env` only. The API
-reads the same file (via `ConfigModule`'s `envFilePath` and
-`prisma.config.ts`'s file-relative loading); an `apps/api/.env` is neither
-required nor documented.
+The environment is deliberately split:
+
+- **`.env`** (from `.env.example`) is the runtime consumer environment. Its
+  `DATABASE_URL` authenticates as exactly `audit_app` and its
+  `AMQP_CONSUMER_URL` as exactly `audit-consumer-dev`. It contains no
+  administrator, bootstrap, producer or migration credential.
+- **`.env.operator`** (from `.env.operator.example`) is the operator/test
+  environment: Compose database bootstrap (`POSTGRES_USER`,
+  `POSTGRES_PASSWORD`, `POSTGRES_DB`), the RabbitMQ administrator, the
+  migration role (`DATABASE_MIGRATION_URL`), broker bootstrap
+  (`AMQP_BOOTSTRAP_URL`, `RABBITMQ_MANAGEMENT_URL`) and the synthetic producer
+  (`AMQP_PRODUCER_URL`). The runtime schema does not declare or read these.
 
 ```bash
 # from the repository root
 cp .env.example .env
-# The example works unchanged with the default local stack. In development
-# you may edit .env, but keep development-only values.
+cp .env.operator.example .env.operator   # optional for plain `up`
 ```
 
-The variables used are `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`,
-`RABBITMQ_DEFAULT_USER` and `RABBITMQ_DEFAULT_PASS`. When they are unset the
-Compose file falls back to the inline development-only defaults (`audit` /
-`audit_dev_password` / `audit_logs`), which are safe for local work only.
+Compose falls back to the inline development-only defaults (`audit` /
+`audit_dev_password` / `audit_logs`) when the operator variables are unset.
+Pass the operator file explicitly when you want those values used:
 
-The root `.env` `DATABASE_URL` must match the PostgreSQL credentials set here
-(default: `postgresql://audit:audit_dev_password@127.0.0.1:5433/audit_logs`).
-The example uses the Compose development role; the least-privilege
-`audit_app` runtime role and `audit_migrator` migration role arrive with the
-M3 migrations.
+```bash
+docker compose --env-file .env.operator -f infra/docker-compose.yml up -d
+```
+
+The least-privilege `audit_app` runtime role and `audit_migrator` migration
+role are created by the M2 operator-only role bootstrap (not by an init
+script, so an existing volume is handled too). The application never receives
+the migration or bootstrap principal.
 
 ## Running
 
@@ -74,6 +83,92 @@ docker compose -f infra/docker-compose.yml down -v
 > `audit-infra`). It requires the repository owner's explicit approval and
 > must never be run against shared or production infrastructure.** During
 > Phase 2/3 verification it is **not** allowed to delete volumes.
+
+## Broker message-size bound
+
+`infra/rabbitmq.conf` sets `max_message_size = 1048576` (1 MiB) and is mounted
+read-only at `/etc/rabbitmq/rabbitmq.conf`. This is a **broker-level** setting
+(owner decision C-06), not a per-queue or per-vhost setting. The application
+event limit stays 65,536 bytes:
+
+- exactly 65,536 bytes passes the application limit;
+- 65,537 bytes is delivered and rejected by application validation as
+  `PAYLOAD_TOO_LARGE`;
+- above 1,048,576 bytes is refused by the broker before consumer delivery;
+- the 64 KiB–1 MiB interval is delivered, buffered within the 1 MiB bound and
+  rejected by the service, so it is not pre-delivery enforced.
+
+Changing `max_message_size` is an operator action; the runtime consumer never
+declares, alters or deletes topology.
+
+A hard rejection-storage budget is also an operator stop. The consumer cancels
+consumption, requeues in-flight messages and remains paused; it never deletes
+rows, raises the budget or auto-resumes. After the documented capacity review,
+raise `REJECTION_STORE_MAX_ROWS` / `REJECTION_STORE_MAX_BYTES` and restart the
+consumer. Startup refuses if the seeded budget is still hard-paused. The byte
+budget is the cumulative original raw rejected-body bytes (`bodySize`), not
+physical database bytes; duplicates increment neither row nor byte counters.
+A temporary write-rate limit resumes automatically after refill.
+
+## M2 development runbook (ingestion slice)
+
+Run from the repository root. Operator values come from `.env.operator` (the
+bootstrap/producer scripts load it before `.env`); runtime values come from
+`.env`. Compose receives the operator file explicitly.
+
+```bash
+# 0. One-time local files (never commit real secrets)
+cp .env.example .env
+cp .env.operator.example .env.operator
+
+# 1. Start the project-only infrastructure (PostgreSQL 5433, RabbitMQ 5672/15672)
+docker compose --env-file .env.operator -f infra/docker-compose.yml up -d
+
+# 2. Create/update audit_migrator and audit_app (idempotent)
+pnpm -C apps/api db:bootstrap
+
+# 3. Apply the additive migration as audit_migrator and inspect status
+pnpm -C apps/api db:migrate
+pnpm -C apps/api db:status
+
+# 4. Provision broker accounts, permissions and topology (idempotent)
+#    This runs the operator-only management verifier (exchange/queue
+#    properties, arguments, DLX/DLQ and bindings). Do not proceed to step 5
+#    if it reports a mismatch; repair explicitly.
+pnpm -C apps/api broker:bootstrap
+
+# 5. Start the ingestion consumer (and its development metrics endpoint)
+pnpm -C apps/api consumer:start
+# in another terminal (consumer metrics endpoint; the API also serves /metrics)
+curl -s http://127.0.0.1:3101/metrics | grep -E 'audit_ingest|audit_rejection'
+# Prometheus alert rules (no pager integration):
+#   infra/prometheus/audit-alerts.yml
+
+# 6. Publish the synthetic fixture as audit-producer-dev only
+pnpm -C apps/api producer:send
+
+# 7. Inspect the stored event
+docker exec audit-postgres psql -U audit -d audit_logs \
+  -c 'SELECT "eventId", "producerId", "receivedAt", "redactedPaths" FROM audit_events ORDER BY id DESC LIMIT 5;'
+```
+
+`max_message_size = 1048576` is applied by recreating only the project
+RabbitMQ service after a configuration change:
+
+```bash
+docker compose -f infra/docker-compose.yml --env-file .env up -d rabbitmq
+pnpm -C apps/api broker:bootstrap   # re-provision after a container recreate
+docker exec audit-rabbitmq rabbitmq-diagnostics -q environment | grep max_message
+```
+
+Do not delete volumes, databases or queues to recover. A topology mismatch is
+an explicit operator/administrator repair. Broker restart (not recreate) keeps
+the quorum backlog; `docker stop/start audit-rabbitmq` is the outage-test path.
+Integration tests run against the live project services:
+
+```bash
+pnpm -C apps/api test:integration
+```
 
 ## Notes
 

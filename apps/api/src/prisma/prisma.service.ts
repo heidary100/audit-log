@@ -1,21 +1,18 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
-import type { AppEnv } from '../config/env.validation.js';
+import { PgPoolService } from './pg-pool.service.js';
 
 /**
  * PrismaClient wired through the @prisma/adapter-pg driver adapter
- * (Prisma 7 requirement). The placeholder schema carries no models yet;
- * the domain schema (audit_events, ingestion_rejections) arrives in Phase 3.
+ * (Prisma 7 requirement) and the shared pg pool. The pool is owned by
+ * PgPoolService and disposed there; the adapter must not dispose it.
  */
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleDestroy {
-  constructor(config: ConfigService<AppEnv, true>) {
+  constructor(pgPool: PgPoolService) {
     super({
-      adapter: new PrismaPg({
-        connectionString: config.get('DATABASE_URL', { infer: true }),
-      }),
+      adapter: new PrismaPg(pgPool.pool, { disposeExternalPool: false }),
     });
   }
 

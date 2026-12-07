@@ -12,11 +12,9 @@ import { loadTestEnv } from './test-env.js';
 // Load the repository-root .env (documented source) before CI fallbacks.
 loadTestEnv();
 
-// CI has no .env: supply placeholders so ConfigModule validation passes.
-// Database-backed assertions below skip themselves unless DATABASE_URL points
-// at the project PostgreSQL and it is reachable.
-process.env['DATABASE_URL'] ??= 'postgresql://ci:ci-placeholder@127.0.0.1:5433/audit_logs';
-process.env['AMQP_URL'] ??= 'amqp://ci:ci-placeholder@127.0.0.1:5672';
+// vitest.config.ts supplies the runtime identity placeholders before any
+// module is loaded, so AppModule validation does not depend on a developer
+// .env. Database-backed assertions skip until the project roles/DB exist.
 
 /**
  * e2e-ish smoke test through the real HTTP stack (@nestjs/testing +
@@ -73,13 +71,15 @@ describe('App (e2e-ish)', () => {
     expect(await res.json()).toEqual({ status: 'ok' });
   }, 15000);
 
-  it('GET /metrics exposes Prometheus text with the placeholder audit_ingest counters', async () => {
+  it('GET /metrics exposes the documented bounded-label metrics', async () => {
     const res = await fetch(`${baseUrl}/metrics`);
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/plain');
     const body = await res.text();
-    expect(body).toContain('audit_ingest_events_total 0');
-    expect(body).toContain('audit_ingest_rejections_total 0');
+    expect(body).toContain('audit_ingest_messages_total{result="accepted"} 0');
+    expect(body).toContain('audit_ingest_rejections_total{reason="MALFORMED_JSON"} 0');
+    expect(body).toContain('audit_ingest_paused 0');
+    expect(body).toContain('audit_rejection_store_rows 0');
     expect(body).toContain('audit_process_uptime_seconds');
   });
 });

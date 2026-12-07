@@ -89,7 +89,7 @@ publishing and keep `error.message` free of secrets and stack traces.
 | Record | Every masked or replaced value's RFC 6901 pointer is stored in `redactedPaths` and returned in the API envelope (`redactionApplied`, `redactedPaths`); original values are never stored or logged |
 | Oversize | Bodies over 64 KiB, nesting over the depth limit, and strings over schema limits (e.g. `error.message` > 1,000) are **rejected, never truncated** |
 | Value scanning | **None.** Key-based redaction cannot detect a secret under an innocuous key or inside free text, and semantic scanning is not claimed. This residual risk is owned by producers' sanitization |
-| Rejections | Parseable rejected payloads undergo mandatory recursive deny-list key masking across the entire parsed JSON structure before storage; unparseable, oversized, or too-deep payloads retain only safe metadata, byte size, and permitted SHA-256 hash — never arbitrary raw request bytes ([messaging.md §5.2](messaging.md)) |
+| Rejections | Parseable rejected payloads undergo mandatory recursive deny-list key masking across the entire parsed JSON structure before storage. M2 additionally applies R-01 masking: an `UNRESOLVED`, missing or invalid actor type masks `/actor/identifier` with `"[REDACTED]"`, including rejected AUTHENTICATION payloads. A payload labelled `USER`/`SERVICE` is treated as established and is not masked; that remains a documented R-01 residual. Unparseable, oversized, or too-deep payloads retain only safe metadata, byte size, and permitted SHA-256 hash — never arbitrary raw request bytes ([messaging.md §5.2](messaging.md)) |
 | Logs | Application logs never contain message bodies, snapshot values or rejected payloads; only identifiers, reasons and paths |
 
 ### 4.1 Rejection-store resource protection and backpressure
@@ -165,15 +165,15 @@ sign-off — **[OPEN]**):
   be brute-forced, so the key is a high-value secret.
 - `USER`/`SERVICE` identifiers (identity established) are stored in
   plaintext.
-- **Known gap — [OPEN] (R-01):** this protection applies only to
-  **accepted** events. A parseable message that is *rejected* (for example
-  an unsupported `schemaVersion`, an unauthorized product, or a schema
-  violation elsewhere in the payload) is stored in
-  `ingestion_rejections.redactedPayload` after deny-list key masking only
-  (§4.1). `identifier` is not on the deny-list, so an `UNRESOLVED` actor's
-  attempted identifier, possibly a typed password, can be persisted in
-  plaintext there. Whether rejected payloads must also drop or HMAC
-  `/actor/identifier` is to be decided together with T5.
+- **M2 mitigation — R-01 remains [OPEN]:** accepted events remove an
+  `UNRESOLVED` identifier without HMAC (T5 is unsigned). Rejected parseable
+  payloads now mask `/actor/identifier` with `"[REDACTED]"` when the actor is
+  `UNRESOLVED`, or its type is missing/invalid so `USER`/`SERVICE` cannot be
+  established. This covers rejected AUTHENTICATION payloads. A payload
+  labelled `USER`/`SERVICE` is treated as established and is **not** masked;
+  that is a documented residual, not a claim that every typed password is
+  detected. Whether the long-term treatment is masking, removal or HMAC
+  remains to be decided with T5.
 
 ## 6. Dead-letter queue
 
@@ -215,7 +215,7 @@ access policy are **[OPEN]**.
 | Secrets parked in a DLQ | Service-side rejection store with redaction; broker DLQ restricted (§6) |
 | Flooding / storage exhaustion via invalid messages (`ingestion_rejections`) | Ingress size/depth limits; configurable rejection-storage budgets and alert thresholds; never ack if rejection write fails (pause consumer, buffer in broker, backpressure via `reject-publish`); explicit retention (§4.1) |
 | Duplicate delivery | Unique `eventId`; idempotent duplicates acknowledged |
-| Conflicting reuse of an `eventId` (suppression/tampering attempt) | Content-hash + producer comparison; rejection and alert, never silently acknowledged as a duplicate |
+| Conflicting reuse of an `eventId` (suppression/tampering attempt) | Content-hash + producer comparison; a real difference is a `CONFLICTING_EVENT_ID` rejection and alert. Under the owner-approved R-05 M2 semantics, deliveries differing only in masked or removed values hash identically and are idempotent duplicates; this residual is explicit and is not a general “never acknowledged” claim |
 | Same UUID in different spellings bypassing dedupe | Canonical lowercase UUID pattern in the schema |
 | Producer claiming another product | Broker-validated identity + registry authorization (§2) |
 | Batch collision or injection across producers | `(producerId, batchId, sequence)` namespace and uniqueness |
@@ -232,7 +232,7 @@ access policy are **[OPEN]**.
 |---|---|---|
 | Secrets under innocuous keys or in free text (`error.message`) are not detected; there is no value scanning | Accepted residual risk (Phase 1.5) | §4 |
 | The broker safety-net DLQ may hold raw, unredacted bodies | Accepted residual risk; TTL and access **[OPEN]** (T6) | §6 |
-| Rejected payloads can contain an unresolved actor's plaintext identifier | **[OPEN]** (R-01) | §5 |
+| Rejected payloads can contain an unresolved actor's plaintext identifier | **Mitigated in M2** for `UNRESOLVED`/indeterminate actor types (masked); `USER`/`SERVICE`-labelled residual and long-term T5 decision remain **[OPEN]** (R-01, T5) | §5 |
 | Rejection-store exhaustion pauses ingestion for all producers | **[OPEN]** (R-02) | §4.1 |
 | Read access is all-or-nothing; reads are not audited | **[OPEN]** (O1, O2); **[BLOCKER]** | §1, §8 |
 | `/metrics` is unauthenticated and relies on network restriction | Proposed; network policy is an operations task | §1 |

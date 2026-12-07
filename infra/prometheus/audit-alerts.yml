@@ -1,0 +1,87 @@
+# Admin Audit Logging Service — Prometheus alert rules (development defaults).
+# These rules are operational signals, not a pager integration. Numeric
+# thresholds remain development/T9 values until operations approves production
+# capacity settings.
+groups:
+  - name: audit-ingestion
+    rules:
+      - alert: AuditConflictingEventId
+        expr: increase(audit_ingest_rejections_total{reason="CONFLICTING_EVENT_ID"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: Conflicting reuse of an audit eventId
+          description: An eventId was reused with different content; inspect the security alert and rejection row.
+
+      - alert: AuditProductNotAuthorized
+        expr: increase(audit_ingest_rejections_total{reason="PRODUCT_NOT_AUTHORIZED"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: Producer claimed an unauthorized source
+          description: A registered producer claimed a product/environment outside its registry entry.
+
+      - alert: AuditProducerIdentityFailure
+        expr: increase(audit_ingest_rejections_total{reason=~"MISSING_PRODUCER_IDENTITY|UNKNOWN_PRODUCER"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: Missing or unknown producer identity
+          description: Verify broker account provisioning and the static producer registry.
+
+      - alert: AuditIngestionSustainedPause
+        expr: avg_over_time(audit_ingest_paused[5m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Ingestion has been paused for five minutes
+          description: Probe PostgreSQL, the rejection store, topology and the project broker; do not delete the backlog.
+
+      - alert: AuditRejectionStorePressure
+        expr: audit_rejection_store_budget_ratio > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Rejection-store budget above 80 percent
+          description: Review rejection volume and the documented operator budget/capacity procedure.
+
+      - alert: AuditDuplicateRejections
+        expr: increase(audit_ingest_rejection_duplicates_total[5m]) > 10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Repeated rejection redeliveries
+          description: Inspect broker redelivery/connection stability; duplicates are acknowledged only after confirmation.
+
+      - alert: AuditConnectionLossRedeliveries
+        expr: increase(audit_ingest_connection_loss_redeliveries_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: Connection-loss redeliveries observed
+          description: Check broker stability; unacknowledged messages remain in the quorum queue.
+
+      - alert: AuditDeliveryCountPressure
+        expr: histogram_quantile(0.99, rate(audit_ingest_delivery_count_bucket[5m])) > 16
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Delivery count approaching the development delivery limit
+          description: Development default is 80 percent of delivery limit 20; T9 still owns the production threshold.
+
+      - alert: AuditDlqDepth
+        expr: rabbitmq_queue_messages{queue="audit.events.dlq"} > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: Audit dead-letter queue is not empty
+          description: Operations must inspect the restricted DLQ; it may contain raw unredacted bodies.

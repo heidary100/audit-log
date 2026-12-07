@@ -1,0 +1,19 @@
+{
+  "developmentOnly": true,
+  "producers": [
+    {
+      "brokerUserId": "audit-producer-dev",
+      "producerId": "admin-console-dev",
+      "allowedSources": [
+        {
+          "product": "admin-console",
+          "environment": "development"
+        },
+        {
+          "product": "admin-console",
+          "environment": "staging"
+        }
+      ]
+    }
+  ]
+}

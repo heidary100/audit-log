@@ -20,6 +20,12 @@ export default defineConfig({
     env: {
       NODE_ENV: 'test',
       PORT: '3100',
+      // Runtime identity placeholders so AppModule validation is independent
+      // of a developer .env and of CI-provided variables. Database-backed
+      // assertions still skip unless the project roles/database are reachable.
+      DATABASE_URL: 'postgresql://audit_app:ci-placeholder@127.0.0.1:5433/audit_logs',
+      AMQP_CONSUMER_URL: 'amqp://audit-consumer-dev:ci-placeholder@127.0.0.1:5672',
+      RABBITMQ_MAX_MESSAGE_SIZE: '1048576',
     },
     coverage: {
       provider: 'v8',

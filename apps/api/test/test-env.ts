@@ -9,7 +9,11 @@ import { config as loadEnv } from 'dotenv';
  */
 export function loadTestEnv(): void {
   loadEnv({
-    path: [resolve(process.cwd(), '../../.env'), resolve(process.cwd(), '.env')],
+    path: [
+      resolve(process.cwd(), '../../.env.operator'),
+      resolve(process.cwd(), '../../.env'),
+      resolve(process.cwd(), '.env'),
+    ],
     quiet: true,
   });
 }

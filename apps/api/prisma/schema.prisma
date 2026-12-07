@@ -1,6 +1,10 @@
-// Prisma 7 configuration (CLI-only; the runtime client uses a driver adapter).
-// The datasource URL comes from the repository-root .env (see prisma.config.ts).
-// The real domain schema (audit_events, ingestion_rejections) lands in Phase 3.
+// Prisma 7 configuration. The runtime client uses the shared pg driver
+// adapter; migrations are applied with `prisma migrate deploy` as
+// `audit_migrator` (DATABASE_MIGRATION_URL) and never as the runtime role.
+//
+// Partial unique indexes, check constraints and role grants live in the raw
+// SQL migration because Prisma cannot express them. See
+// prisma/migrations/20261207120000_init/migration.sql and docs/data-model.md.
 
 generator client {
   provider = "prisma-client"
@@ -9,4 +13,120 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum EventCategory {
+  ENTITY
+  AUTHENTICATION
+}
+
+enum EventAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+}
+
+enum EventOutcome {
+  SUCCESS
+  FAILURE
+}
+
+enum ActorType {
+  USER
+  SERVICE
+  UNRESOLVED
+}
+
+enum SourceEnvironment {
+  production
+  staging
+  development
+}
+
+enum RejectionReason {
+  PAYLOAD_TOO_LARGE
+  MALFORMED_JSON
+  NESTING_TOO_DEEP
+  MISSING_PRODUCER_IDENTITY
+  UNKNOWN_PRODUCER
+  UNSUPPORTED_SCHEMA_VERSION
+  SCHEMA_VIOLATION
+  BATCH_SEQUENCE_OUT_OF_RANGE
+  PRODUCT_NOT_AUTHORIZED
+  CONFLICTING_EVENT_ID
+  DUPLICATE_BATCH_SEQUENCE
+  PROCESSING_FAILED
+}
+
+model AuditEvent {
+  id            BigInt   @id @default(autoincrement())
+  eventId       String   @unique @db.Uuid
+  producerId    String   @db.Text
+  receivedAt    DateTime @default(now()) @db.Timestamptz(6)
+  contentHash   Bytes    @db.ByteA
+  schemaVersion String   @db.Text
+  event         Json     @db.JsonB
+
+  redactedPaths String[] @default([])
+
+  occurredAt        DateTime?          @db.Timestamptz(6)
+  category          EventCategory?
+  action            EventAction?
+  outcome           EventOutcome?
+  sourceProduct     String?            @db.Text
+  sourceEnvironment SourceEnvironment?
+  actorType         ActorType?
+  actorId           String?            @db.Text
+  actorIdentifier   String?            @db.Text
+
+  // T5 is unsigned: no HMAC is read or written in M2.
+  actorIdentifierHmac Bytes? @db.ByteA
+
+  entityType    String? @db.Text
+  entityId      String? @db.Text
+  requestId     String? @db.Text
+  correlationId String? @db.Text
+
+  batchId       String? @db.Uuid
+  batchSequence Int?
+  batchTotal    Int?
+
+  @@index([occurredAt(sort: Desc), id(sort: Desc)])
+  @@index([receivedAt, id])
+  @@index([producerId, batchId])
+  @@index([producerId, occurredAt])
+  @@index([sourceProduct, occurredAt])
+  @@index([actorId, occurredAt])
+  @@index([actorIdentifier, occurredAt])
+  @@index([actorIdentifierHmac, occurredAt])
+  @@index([entityType, entityId, occurredAt])
+  @@index([action, occurredAt])
+  @@index([outcome, occurredAt])
+  @@index([requestId])
+  @@index([correlationId])
+  @@map("audit_events")
+}
+
+model IngestionRejection {
+  id              BigInt          @id @default(autoincrement())
+  receivedAt      DateTime        @default(now()) @db.Timestamptz(6)
+  reason          RejectionReason
+  detail          String?         @db.Text
+  producerId      String?         @db.Text
+  brokerUserId    String?         @db.Text
+  amqpMessageId   String?         @db.Text
+  eventId         String?         @db.Text
+  batchId         String?         @db.Uuid
+  bodySha256      Bytes           @db.ByteA
+  bodySize        Int
+  redactedPayload Json?           @db.JsonB
+  rejectionKey    Bytes           @unique @db.ByteA
+
+  @@index([receivedAt])
+  @@index([reason, receivedAt])
+  @@index([producerId, batchId])
+  @@index([eventId])
+  @@map("ingestion_rejections")
 }
