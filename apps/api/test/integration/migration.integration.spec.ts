@@ -22,16 +22,18 @@ describe.skipIf(!integrationEnabled)('migration safety and rollback', () => {
     await pool.end();
   });
 
-  it('contains no destructive statement and writes no destructive down migration', () => {
-    const sql = readFileSync(resolve(process.cwd(), migrationPath), 'utf8');
-    expect(sql).not.toMatch(/\bDROP\s+(TABLE|DATABASE|SCHEMA|VOLUME|INDEX)\b/i);
-    expect(sql).not.toMatch(/(^|\n)\s*TRUNCATE\b/i);
-    expect(sql).not.toMatch(/(^|\n)\s*DELETE\s+FROM\b/i);
-
+  it('contains no destructive statement in any migration', () => {
     const files = readdirSync(resolve(process.cwd(), migrationsDir), { recursive: true })
       .map((entry) => String(entry))
       .filter((entry) => entry.endsWith('.sql'));
-    expect(files.every((file) => !file.endsWith('down.sql'))).toBe(true);
+    expect(files.length).toBeGreaterThanOrEqual(3);
+    for (const file of files) {
+      const sql = readFileSync(resolve(process.cwd(), migrationsDir, file), 'utf8');
+      expect(sql, file).not.toMatch(/\bDROP\s+(TABLE|DATABASE|SCHEMA|VOLUME|INDEX)\b/i);
+      expect(sql, file).not.toMatch(/(^|\n)\s*TRUNCATE\b/i);
+      expect(sql, file).not.toMatch(/(^|\n)\s*DELETE\s+FROM\b/i);
+      expect(file.endsWith('down.sql'), file).toBe(false);
+    }
     expect(existsSync(resolve(process.cwd(), migrationsDir, '20261207120000_init/down.sql'))).toBe(
       false,
     );

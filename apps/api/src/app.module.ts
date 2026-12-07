@@ -2,7 +2,9 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './config/env.validation.js';
 import { HealthModule } from './health/health.module.js';
+import { HttpModule } from './http/http.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { QueryModule } from './query/query.module.js';
 
 @Module({
   imports: [
@@ -17,6 +19,11 @@ import { PrismaModule } from './prisma/prisma.module.js';
     }),
     PrismaModule,
     HealthModule,
+    // Concrete `/v1` controllers MUST be registered before HttpModule's
+    // `/v1` catch-all so Express matches them first; the fallback remains for
+    // unknown paths and unsupported methods (401-before-405 still applies).
+    QueryModule,
+    HttpModule,
   ],
 })
 export class AppModule {}

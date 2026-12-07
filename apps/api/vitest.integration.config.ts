@@ -23,6 +23,11 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 20_000,
     hookTimeout: 20_000,
+    env: {
+      // Deterministic test-only cursor key material (32 zero bytes).
+      AUDIT_CURSOR_HMAC_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      AUDIT_CURSOR_ACTIVE_KEY_ID: 'test-key-1',
+    },
     coverage: {
       enabled: false,
     },

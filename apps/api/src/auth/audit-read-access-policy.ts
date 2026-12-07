@@ -1,0 +1,64 @@
+/**
+ * AuditReadAccessPolicy seam implementing C-11.
+ *
+ * M3 permits global `audit.read` access only in development against loopback
+ * infrastructure with an explicit synthetic-data attestation. Production
+ * startup fails closed (the M3 production guard) until product-level
+ * authorization (O1) is approved. A future O1 decision replaces this policy,
+ * not the controllers.
+ *
+ * `source.product` is never an authorization input and `producerId` is never
+ * inferred from it.
+ */
+
+import type { AppEnv } from '../config/env.validation.js';
+
+export const LOOPBACK_HOSTS = ['127.0.0.1', '::1', '[::1]', 'localhost'] as const;
+
+export function isLoopbackHost(hostname: string): boolean {
+  return (LOOPBACK_HOSTS as readonly string[]).includes(hostname);
+}
+
+function urlHostname(raw: string): string | undefined {
+  try {
+    return new URL(raw).hostname;
+  } catch {
+    return undefined;
+  }
+}
+
+function assertLoopback(raw: string, name: string): void {
+  const hostname = urlHostname(raw);
+  if (hostname === undefined || !isLoopbackHost(hostname)) {
+    throw new Error(
+      `Invalid environment: AUDIT_READ_SCOPE=global requires a loopback ${name} host`,
+    );
+  }
+}
+
+/**
+ * Validate the development-only global posture. A non-global or unknown
+ * scope never reaches here (the environment schema is a closed enum); a
+ * configured global scope is refused outside explicit development mode.
+ */
+export function assertAuditReadAccessPolicy(env: AppEnv): void {
+  if (env.AUDIT_READ_SCOPE !== 'global') {
+    return;
+  }
+  if (env.NODE_ENV !== 'development') {
+    throw new Error(
+      'Invalid environment: AUDIT_READ_SCOPE=global requires NODE_ENV=development',
+    );
+  }
+  if (!env.AUDIT_SYNTHETIC_DATA_ONLY) {
+    throw new Error(
+      'Invalid environment: AUDIT_READ_SCOPE=global requires AUDIT_SYNTHETIC_DATA_ONLY=true',
+    );
+  }
+  assertLoopback(env.DATABASE_URL, 'database');
+  assertLoopback(env.KEYCLOAK_ISSUER_URL, 'issuer');
+  if (env.KEYCLOAK_JWKS_URI !== undefined) {
+    assertLoopback(env.KEYCLOAK_JWKS_URI, 'explicit JWKS');
+  }
+  assertLoopback(env.AMQP_CONSUMER_URL, 'broker');
+}

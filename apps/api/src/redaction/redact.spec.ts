@@ -213,4 +213,40 @@ describe('redactRejectionPayload', () => {
     expect(result.redactedPayload).toEqual([{ password: REDACTED_VALUE }, 'safe']);
     expect(result.paths).toEqual(['/0/password']);
   });
+
+  it('masks nested and array actor identifiers recursively', () => {
+    const result = redactRejectionPayload({
+      wrapper: {
+        actor: { type: 'UNRESOLVED', identifier: 'nested-secret' },
+      },
+      entries: [
+        { actor: { type: 'INVALID', identifier: 'array-secret' } },
+        { actor: { type: 'USER', identifier: 'kept-user' } },
+      ],
+    } as never);
+
+    expect(result.redactedPayload).toEqual({
+      wrapper: {
+        actor: { type: 'UNRESOLVED', identifier: REDACTED_VALUE },
+      },
+      entries: [
+        { actor: { type: 'INVALID', identifier: REDACTED_VALUE } },
+        { actor: { type: 'USER', identifier: 'kept-user' } },
+      ],
+    });
+    expect(result.paths).toEqual([
+      '/wrapper/actor/identifier',
+      '/entries/0/actor/identifier',
+    ]);
+  });
+
+  it('handles nested actors inside arrays of objects at multiple depths', () => {
+    const result = redactRejectionPayload([
+      { level: { actor: { identifier: 'one' } } },
+      [[{ actor: { type: 'SERVICE', identifier: 'service' } }]],
+    ] as never);
+    expect(result.paths).toEqual(['/0/level/actor/identifier']);
+    expect(JSON.stringify(result.redactedPayload)).not.toContain('"one"');
+    expect(JSON.stringify(result.redactedPayload)).toContain('"service"');
+  });
 });

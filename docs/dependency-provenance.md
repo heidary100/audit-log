@@ -13,6 +13,8 @@ No floating versions and no bespoke RFC 8785 canonicalizer are used.
 | `fast-check` | 4.11.0 | MIT | `V4Uc238rhQOdQlc+Gz7JG6SGBtrWnWL8d/6RyiBeCMcNKMhF6DZ0KkAVHJSyNV5r4lA0PmIpZ6iRpTVoz4qjoA==` | npm attestation `.../fast-check@4.11.0` (SLSA v1) |
 | `@types/pg` | 8.23.1 | MIT | `fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==` | none published |
 | `@types/amqplib` | 2.2.1 | MIT | `P/mqQzKg3EGkgYGlYCVxukVFbUUq9tQVMACF273hSzfdh2KLa2KswNSRz/TYUxeHUDWdXlEdImMpPEtkwbSHNQ==` | none published |
+| `jose` (M3) | 6.3.0 | MIT | `LlJZRLi7aBKfJWPFaikQ28HrxWWDU6a0j6zW0L/N+4rpZ5zdTWuf6QlBwGlsJufZuh/rajqt1Hx4JIZ6LaSqFg==` | npm attestation `https://registry.npmjs.org/-/npm/v1/attestations/jose@6.3.0` (SLSA v1) |
+| `yaml` (M3 tests) | 2.9.1 | ISC | `3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==` | none required for test-only use |
 
 ## Maintenance status (checked 2026-12-07)
 
@@ -31,6 +33,10 @@ deprecated empty stub (see below). No package is unmaintained or abandoned.
   a runtime dependency and should be removed in a later dependency review.
 - `pg@8.23.1` publishes no SLSA attestation; the exact version and lockfile
   integrity are still pinned and verified.
+- `jose@6.3.0` (M3 JWT/JWKS verification): MIT; exact version; npm SLSA v1
+  provenance attestation; no bespoke JWT parser or HMAC verifier is used.
+- `yaml@2.9.1` (M3 integration tests only): ISC; exact version; used to read
+  the canonical OpenAPI source for response-schema validation.
 - License texts are present in each package under `node_modules`. The
   short-form notice is `apps/api/THIRD_PARTY_NOTICES.md`.
 - `pnpm install --frozen-lockfile` verifies the lockfile integrity on install.

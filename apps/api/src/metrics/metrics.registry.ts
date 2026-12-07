@@ -1,4 +1,5 @@
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
+import { AUTH_FAILURE_REASONS } from '../auth/errors.js';
 import { REJECTION_REASONS } from '../validation/errors.js';
 
 /**
@@ -9,6 +10,16 @@ import { REJECTION_REASONS } from '../validation/errors.js';
 export const INGEST_RESULTS = ['accepted', 'duplicate', 'rejected'] as const;
 
 export type IngestResult = (typeof INGEST_RESULTS)[number];
+
+export const QUERY_RESOURCES = ['events', 'event', 'batch', 'unknown'] as const;
+
+export type QueryResource = (typeof QUERY_RESOURCES)[number];
+
+export const QUERY_STATUSES = [200, 400, 401, 403, 404, 405, 429, 500, 503] as const;
+
+export const QUERY_OUTCOMES = ['success', 'error'] as const;
+
+export type QueryOutcome = (typeof QUERY_OUTCOMES)[number];
 
 export const metricsRegistry = new Registry();
 
@@ -95,6 +106,34 @@ export const processUptimeSeconds = new Gauge({
   registers: [metricsRegistry],
 });
 
+export const queryRequestsTotal = new Counter({
+  name: 'audit_query_requests_total',
+  help: 'Query API requests by bounded resource, status and outcome.',
+  labelNames: ['resource', 'status', 'outcome'],
+  registers: [metricsRegistry],
+});
+
+export const queryDurationSeconds = new Histogram({
+  name: 'audit_query_duration_seconds',
+  help: 'Query API request duration in seconds by bounded resource.',
+  labelNames: ['resource'],
+  buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5],
+  registers: [metricsRegistry],
+});
+
+export const authFailuresTotal = new Counter({
+  name: 'audit_auth_failures_total',
+  help: 'Authentication failures by bounded reason.',
+  labelNames: ['reason'],
+  registers: [metricsRegistry],
+});
+
+export const queryRateLimitedTotal = new Counter({
+  name: 'audit_query_rate_limited_total',
+  help: 'Requests rejected by the pre-authentication query throttle.',
+  registers: [metricsRegistry],
+});
+
 // Touch every bounded series so the exposition is complete from the first scrape.
 for (const result of INGEST_RESULTS) {
   ingestMessagesTotal.inc({ result }, 0);
@@ -109,5 +148,18 @@ rejectionStoreRows.set(0);
 rejectionStoreBudgetRatio.set(0);
 rejectionDuplicatesTotal.inc(0);
 connectionLossRedeliveriesTotal.inc(0);
+
+// Bounded query series so the first scrape is complete.
+for (const resource of QUERY_RESOURCES) {
+  for (const status of QUERY_STATUSES) {
+    const outcome: QueryOutcome = status === 200 ? 'success' : 'error';
+    queryRequestsTotal.inc({ resource, status: String(status), outcome }, 0);
+  }
+  queryDurationSeconds.observe({ resource }, 0);
+}
+for (const reason of AUTH_FAILURE_REASONS) {
+  authFailuresTotal.inc({ reason }, 0);
+}
+queryRateLimitedTotal.inc(0);
 
 collectDefaultMetrics({ register: metricsRegistry });

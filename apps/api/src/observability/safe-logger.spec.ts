@@ -48,4 +48,25 @@ describe('NestSafeLogger', () => {
     new NestSafeLogger().securityAlert({ reason: 'UNKNOWN_PRODUCER' });
     expect(warn).toHaveBeenCalledOnce();
   });
+
+  it('logs only method, route template, status and duration for queries (C-12/O2)', () => {
+    const warn = vi.fn();
+    const logger = new NestSafeLogger({ warn, error: vi.fn() });
+    logger.query({
+      method: 'GET',
+      route: '/v1/events',
+      status: 200,
+      durationMs: 12,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      {
+        event: 'query_request',
+        method: 'GET',
+        route: '/v1/events',
+        status: 200,
+        durationMs: 12,
+      },
+      'Query',
+    );
+  });
 });

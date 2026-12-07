@@ -40,6 +40,7 @@ describe.skipIf(!enabled)('persistence against the project PostgreSQL', () => {
       expect.arrayContaining([
         'audit_events_eventId_key',
         'audit_events_batch_sequence_check',
+        'audit_events_batch_fields_check',
         'ingestion_rejections_rejectionKey_key',
       ]),
     );
@@ -50,6 +51,12 @@ describe.skipIf(!enabled)('persistence against the project PostgreSQL', () => {
     );
     const partial = indexes.rows.find((row) => row.indexname === BATCH_POSITION_CONSTRAINT);
     expect(partial?.indexdef).toContain('WHERE ("batchId" IS NOT NULL)');
+    const batchQuery = indexes.rows.find(
+      (row) => row.indexname === 'audit_events_batchId_occurredAt_id_idx',
+    );
+    expect(batchQuery?.indexdef).toContain(
+      '("batchId", "occurredAt" DESC, id DESC)',
+    );
 
     const privileges = await app.query<{
       ins: boolean;
@@ -121,6 +128,25 @@ describe.skipIf(!enabled)('persistence against the project PostgreSQL', () => {
       record.eventId,
     ]);
     expect(count.rows[0]?.count).toBe(1);
+  });
+
+  it('enforces the batch field completeness check', async () => {
+    const base = `INSERT INTO audit_events
+      ("eventId", "producerId", "contentHash", "schemaVersion", "event", "batchId", "batchSequence", "batchTotal")
+      VALUES ($1::uuid, $2, $3, '1.0', '{}'::jsonb, $4::uuid, $5, $6)`;
+    const producerId = `producer-${uuid()}`;
+    await expectSqlState(
+      () => app.query(base, [uuid(), producerId, Buffer.alloc(32, 1), uuid(), null, null]),
+      '23514',
+    );
+    await expectSqlState(
+      () => app.query(base, [uuid(), producerId, Buffer.alloc(32, 1), uuid(), -1, 2]),
+      '23514',
+    );
+    await expectSqlState(
+      () => app.query(base, [uuid(), producerId, Buffer.alloc(32, 1), uuid(), 0, 0]),
+      '23514',
+    );
   });
 
   it('enforces the partial batch position index, check constraint and R-06', async () => {

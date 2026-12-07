@@ -81,5 +81,10 @@ describe('App (e2e-ish)', () => {
     expect(body).toContain('audit_ingest_paused 0');
     expect(body).toContain('audit_rejection_store_rows 0');
     expect(body).toContain('audit_process_uptime_seconds');
+    expect(body).toContain(
+      'audit_query_requests_total{resource="events",status="200",outcome="success"} 0',
+    );
+    expect(body).toContain('audit_auth_failures_total{reason="missing_token"} 0');
+    expect(body).toContain('audit_query_rate_limited_total 0');
   });
 });

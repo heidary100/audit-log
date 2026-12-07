@@ -20,10 +20,22 @@ export interface OutageLog {
   readonly paused: boolean;
 }
 
+/**
+ * C-12/O2 operational query log: method, route template, status and duration
+ * only. No subject, token, query value or result count is accepted.
+ */
+export interface QueryLog {
+  readonly method: string;
+  readonly route: string;
+  readonly status: number;
+  readonly durationMs: number;
+}
+
 export interface SafeLogger {
   securityAlert(alert: SecurityAlert): void;
   rejection(log: RejectionLog): void;
   outage(log: OutageLog): void;
+  query(log: QueryLog): void;
 }
 
 interface LoggerLike {
@@ -73,6 +85,19 @@ export class NestSafeLogger implements SafeLogger {
     this.logger.error(
       { event: 'ingestion_outage', cause: log.cause, paused: log.paused },
       'Ingestion',
+    );
+  }
+
+  query(log: QueryLog): void {
+    this.logger.warn(
+      {
+        event: 'query_request',
+        method: log.method,
+        route: log.route,
+        status: log.status,
+        durationMs: log.durationMs,
+      },
+      'Query',
     );
   }
 }

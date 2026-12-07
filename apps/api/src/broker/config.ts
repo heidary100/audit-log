@@ -36,13 +36,10 @@ function integer(
 
 function nodeEnvOf(env: NodeJS.ProcessEnv): NodeEnv {
   const value = env['NODE_ENV'];
-  if (value === undefined || value === '') {
-    return 'development';
-  }
   if (value === 'development' || value === 'test' || value === 'production') {
     return value;
   }
-  throw new Error('NODE_ENV must be development, test or production');
+  throw new Error('NODE_ENV must be explicitly development, test or production');
 }
 
 /**

@@ -111,28 +111,46 @@ export function redactAcceptedEvent(event: JsonValue): AcceptedRedactionResult {
   return { event: clone, redactedPaths };
 }
 
-function maskActorIdentifier(payload: JsonObject, paths: string[]): void {
-  const actor = payload['actor'];
-  if (!isJsonObject(actor)) {
+function maskActorIdentifiers(value: JsonValue, path: string, paths: string[]): void {
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      maskActorIdentifiers(
+        value[index] as JsonValue,
+        childPath(path, String(index)),
+        paths,
+      );
+    }
     return;
   }
-  const actorType = actor['type'];
-  const established = actorType === 'USER' || actorType === 'SERVICE';
-  if (established) {
+  if (!isJsonObject(value)) {
     return;
   }
-  if (Object.prototype.hasOwnProperty.call(actor, 'identifier')) {
-    actor['identifier'] = REDACTED_VALUE;
-    paths.push('/actor/identifier');
+
+  const actor = value['actor'];
+  if (isJsonObject(actor)) {
+    const actorType = actor['type'];
+    const established = actorType === 'USER' || actorType === 'SERVICE';
+    if (
+      !established &&
+      Object.prototype.hasOwnProperty.call(actor, 'identifier')
+    ) {
+      actor['identifier'] = REDACTED_VALUE;
+      paths.push(childPath(childPath(path, 'actor'), 'identifier'));
+    }
+  }
+
+  for (const key of Object.keys(value)) {
+    maskActorIdentifiers(value[key] as JsonValue, childPath(path, key), paths);
   }
 }
 
 /**
  * Rejections keep only a masked object/array payload. Scalar, malformed,
  * oversized and too-deep bodies are hash-only. Recursive deny-list masking is
- * applied across the entire payload, followed by R-01 protection for an
- * UNRESOLVED or indeterminate actor identifier. A USER/SERVICE-labelled
- * identifier is a documented R-01 residual and remains unchanged.
+ * applied across the entire payload, followed by R-01 protection for every
+ * nested `actor.identifier` whose actor is UNRESOLVED or indeterminate. A
+ * USER/SERVICE-labelled identifier is a documented R-01 residual and remains
+ * unchanged.
  */
 export function redactRejectionPayload(payload: JsonValue | undefined): RejectionRedactionResult {
   if (payload === undefined || (!isJsonObject(payload) && !Array.isArray(payload))) {
@@ -142,9 +160,7 @@ export function redactRejectionPayload(payload: JsonValue | undefined): Rejectio
   const clone = cloneJson(payload) as JsonObject | JsonValue[];
   const paths: string[] = [];
   const masked = maskValue(clone, '', paths);
-  if (isJsonObject(masked)) {
-    maskActorIdentifier(masked, paths);
-  }
+  maskActorIdentifiers(masked, '', paths);
 
   return { redactedPayload: masked as JsonObject | JsonValue[], paths };
 }

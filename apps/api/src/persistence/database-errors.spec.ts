@@ -29,6 +29,10 @@ describe('readDatabaseError', () => {
 });
 
 describe('classifySqlState', () => {
+  it('classifies transaction_timeout (25P04) as a dependency failure', () => {
+    expect(classifySqlState('25P04')).toBe('dependency_unavailable');
+  });
+
   it('classifies only the enumerated transient codes as transient', () => {
     for (const code of TRANSIENT_SQLSTATES) {
       expect(classifySqlState(code)).toBe('transient');

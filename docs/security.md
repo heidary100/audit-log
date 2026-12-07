@@ -92,7 +92,7 @@ publishing and keep `error.message` free of secrets and stack traces.
 | Record | Every masked or replaced value's RFC 6901 pointer is stored in `redactedPaths` and returned in the API envelope (`redactionApplied`, `redactedPaths`); original values are never stored or logged |
 | Oversize | Bodies over 64 KiB, nesting over the depth limit, and strings over schema limits (e.g. `error.message` > 1,000) are **rejected, never truncated** |
 | Value scanning | **None.** Key-based redaction cannot detect a secret under an innocuous key or inside free text, and semantic scanning is not claimed. This residual risk is owned by producers' sanitization |
-| Rejections | Parseable rejected payloads undergo mandatory recursive deny-list key masking across the entire parsed JSON structure before storage. M2 additionally applies R-01 masking: an `UNRESOLVED`, missing or invalid actor type masks `/actor/identifier` with `"[REDACTED]"`, including rejected AUTHENTICATION payloads. A payload labelled `USER`/`SERVICE` is treated as established and is not masked; that remains a documented R-01 residual. Unparseable, oversized, or too-deep payloads retain only safe metadata, byte size, and permitted SHA-256 hash — never arbitrary raw request bytes ([messaging.md §5.2](messaging.md)) |
+| Rejections | Parseable rejected payloads undergo mandatory recursive deny-list key masking across the entire parsed JSON structure before storage. R-01 masking recursively walks objects and arrays and masks every `actor.identifier` with `"[REDACTED]"` when that object's actor is `UNRESOLVED`, missing or invalid, including rejected AUTHENTICATION payloads. A payload labelled `USER`/`SERVICE` is treated as established and is not masked; that remains a documented R-01 residual. Unparseable, oversized, or too-deep payloads retain only safe metadata, byte size, and permitted SHA-256 hash — never arbitrary raw request bytes ([messaging.md §5.2](messaging.md)) |
 | Logs | Application logs never contain message bodies, snapshot values or rejected payloads; only identifiers, reasons and paths |
 
 ### 4.1 Rejection-store resource protection and backpressure
@@ -177,12 +177,13 @@ retained only as input to the T5 decision:
   as event data, but are **not** a search parameter in v1.
 - **M2 mitigation — R-01 remains [OPEN]:** accepted events remove an
   `UNRESOLVED` identifier without HMAC (T5 is unsigned). Rejected parseable
-  payloads mask `/actor/identifier` with `"[REDACTED]"` when the actor is
-  `UNRESOLVED`, or its type is missing/invalid so `USER`/`SERVICE` cannot be
-  established. A payload labelled `USER`/`SERVICE` is treated as established
-  and is **not** masked; that is a documented residual, not a claim that every
-  typed password is detected. Whether the long-term treatment is masking,
-  removal or HMAC remains to be decided with T5.
+  payloads recursively mask every nested/array object's `actor.identifier`
+  with `"[REDACTED]"` when the actor is `UNRESOLVED`, or its type is
+  missing/invalid so `USER`/`SERVICE` cannot be established. A payload
+  labelled `USER`/`SERVICE` is treated as established and is **not** masked;
+  that is a documented residual, not a claim that every typed password is
+  detected. Whether the long-term treatment is masking, removal or HMAC
+  remains to be decided with T5.
 
 ## 6. Dead-letter queue
 
@@ -215,6 +216,12 @@ access policy are **[OPEN]**.
     resource/status/outcome, authentication-failure and rate-limit labels.
     Neither is an accountability audit trail; production accountability
     remains open.
+  - Response hardening is implemented for `/v1`: `Cache-Control: no-store`,
+    `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and no
+    ETag. HSTS is emitted only with `ENABLE_HSTS=true` on a direct TLS
+    request (`request.secure`). Because no trusted-proxy setting is approved,
+    client forwarding headers are not trusted; a TLS-terminating proxy owns
+    HSTS when it terminates TLS upstream.
 - **Read scope:** M3 permits global `audit.read` access only with
   `NODE_ENV=development`, `AUDIT_SYNTHETIC_DATA_ONLY=true`, and loopback
   database, issuer, explicit JWKS (if configured) and broker hosts. Production

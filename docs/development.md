@@ -45,7 +45,7 @@ Proposed isolated environment via Docker Compose:
 |---|---|---|---|
 | PostgreSQL | `postgres:18.7` (**proposed** in §3, pending owner approval; PostgreSQL 17+ provides `transaction_timeout`, required for the visibility horizon in [api.md §4](api.md)) | `5433` | `5432` is occupied by an unrelated container |
 | RabbitMQ | `rabbitmq:4.4.1-management` (**proposed** in §3, pending owner approval; ≥ 4.3 required for quorum-queue `nack` semantics in [messaging.md §6](messaging.md)) | `5672` / `15672` | Currently free on this machine |
-| Keycloak (development realm) | exact-pinned development image/digest verified at implementation; local `audit-dev` realm only, never production | `8180` | Development-only authentication fixture (O7); port free |
+| Keycloak (development realm) | `quay.io/keycloak/keycloak:26.4.7@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007` (index digest; dev fixture only) | `8180` | Development-only authentication fixture (O7); port free |
 | Service | to be built | `3100` | `3000` is occupied by an unrelated container |
 | Console (dev server) | Vite 8 | `5174` | `5173` is occupied by an unrelated container |
 
@@ -189,6 +189,13 @@ not merely restate the intended guarantee.
 
 ### 4.2 Cursor signing and local key handling
 
+**Observed development-realm token (2026-12-07, Keycloak 26.4.7).** A
+password-grant token for synthetic user `audit-reader` carries
+`iss=http://127.0.0.1:8180/realms/audit-dev`, `aud=audit-service`,
+`typ=Bearer` in the payload, and the audit-read role in
+`realm_access.roles`. `audit-no-role` has no `realm_access` roles. These values
+align `KEYCLOAK_TOKEN_TYPE=Bearer` and `KEYCLOAK_ROLE_SOURCE=realm` with the
+verifier; role/claim placement remains O7/open for production.
 - `AUDIT_CURSOR_HMAC_KEY` contains canonical base64 that decodes to at least
   32 bytes of cryptographically random key material. It is required; there is
   no hardcoded or fallback key. The optional previous key meets the same
@@ -227,6 +234,16 @@ not merely restate the intended guarantee.
 - M3 generates no read-audit events and makes no production accountability
   claim (O2). Identifier search is deferred (T5); `actorIdentifier` is absent
   from v1.
+- `/v1` response hardening is implemented (`no-store`, nosniff, no-referrer,
+  no ETag). HSTS remains gated by `ENABLE_HSTS` and is emitted only for a
+  direct TLS request (`request.secure`). No trusted-proxy setting is approved,
+  so client forwarding headers are not trusted; a TLS-terminating proxy must
+  own HSTS when it terminates TLS upstream.
+- Both API bootstrap and the ingestion consumer verify the live
+  `SHOW transaction_timeout` on their own audit_app pool before serving or
+  consuming; a non-zero value no greater than
+  `INGEST_TRANSACTION_TIMEOUT_MS` and strictly below the visibility lag is
+  required.
 
 ## 5. Definition of done (documentation phase)
 

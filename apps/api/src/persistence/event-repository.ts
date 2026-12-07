@@ -9,6 +9,7 @@ import type { Queryable } from './queryable.js';
 export const EVENT_ID_CONSTRAINT = 'audit_events_eventId_key';
 export const BATCH_POSITION_CONSTRAINT = 'audit_events_producer_batch_position_key';
 export const BATCH_SEQUENCE_CHECK = 'audit_events_batch_sequence_check';
+export const BATCH_FIELDS_CHECK = 'audit_events_batch_fields_check';
 
 export type EventCategoryValue = 'ENTITY' | 'AUTHENTICATION';
 export type EventActionValue = 'CREATE' | 'UPDATE' | 'DELETE' | 'LOGIN' | 'LOGOUT';
@@ -145,7 +146,10 @@ async function handleInsertFailure(
   if (info?.code === '23505' && info.constraint === EVENT_ID_CONSTRAINT) {
     return classifyByEventId(db, record);
   }
-  if (info?.code === '23514' && info.constraint === BATCH_SEQUENCE_CHECK) {
+  if (
+    info?.code === '23514' &&
+    (info.constraint === BATCH_SEQUENCE_CHECK || info.constraint === BATCH_FIELDS_CHECK)
+  ) {
     return { class: 'rejected', reason: 'BATCH_SEQUENCE_OUT_OF_RANGE' };
   }
   return failure(error);

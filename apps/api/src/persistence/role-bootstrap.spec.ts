@@ -53,6 +53,7 @@ const config = {
   grantCreatedb: true,
   migrationRole: { username: MIGRATION_ROLE, password: 'migrator-password' },
   applicationRole: { username: APPLICATION_ROLE, password: 'app-password' },
+  transactionTimeoutMs: 25_000,
 };
 
 describe('parseRoleUrl', () => {
@@ -111,6 +112,32 @@ describe('runRoleBootstrap', () => {
     expect(formattedTemplates).toContain('REVOKE CREATE ON SCHEMA public FROM %I');
     expect(formattedTemplates).toContain('GRANT CONNECT, CREATE ON DATABASE %I TO %I');
     expect(formattedTemplates).toContain('GRANT CONNECT ON DATABASE %I TO %I');
+    expect(formattedTemplates).toContain('ALTER ROLE %I SET transaction_timeout = %L');
+    expect(
+      calls.some((call) => {
+        const formatted = call.values?.[1];
+        return (
+          call.values?.[0] === 'ALTER ROLE %I SET transaction_timeout = %L' &&
+          Array.isArray(formatted) &&
+          formatted[1] === '25000ms'
+        );
+      }),
+    ).toBe(true);
+  });
+
+  it('omits the transaction_timeout setting when no bound is supplied', async () => {
+    const { db, calls } = fakeDatabase();
+    const withoutTimeout = {
+      nodeEnv: config.nodeEnv,
+      grantCreatedb: config.grantCreatedb,
+      migrationRole: config.migrationRole,
+      applicationRole: config.applicationRole,
+    };
+    await runRoleBootstrap(db, withoutTimeout);
+    const templates = calls
+      .filter((call) => Array.isArray(call.values) && call.values[0] !== undefined)
+      .map((call) => String(call.values?.[0]));
+    expect(templates).not.toContain('ALTER ROLE %I SET transaction_timeout = %L');
   });
 
   it('updates existing roles and omits CREATEDB in production', async () => {

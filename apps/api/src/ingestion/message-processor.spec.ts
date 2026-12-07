@@ -69,6 +69,7 @@ function fakeLogger(): SafeLogger {
     securityAlert: vi.fn(),
     rejection: vi.fn(),
     outage: vi.fn(),
+    query: vi.fn(),
   };
 }
 

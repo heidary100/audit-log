@@ -756,7 +756,7 @@ has been decided.
 | R-04 | Minor | Attributed rejections are not archived together with their batch |
 | R-05 | Minor | `contentHash` is computed after redaction: differences only in redacted values are not detected, and deny-list changes can cause false conflicts. **Owner-approved for M2/v1 on 2026-12-06** with the first persisted event authoritative; the residual remains explicit. This is not HMAC/T5 approval |
 | R-06 | Minor | Concurrent duplicate deliveries of a batch item may be misclassified as `DUPLICATE_BATCH_SEQUENCE` |
-| R-09 | Minor | `transaction_timeout` has no configuration name or value, although the pagination guarantee depends on it |
+| R-09 | Minor | `transaction_timeout` has no final owner/operations configuration name or value, although the pagination guarantee depends on it. M3 proposes `INGEST_TRANSACTION_TIMEOUT_MS` = 25000 ms as a development default and verifies the live value; R-09 remains open |
 | R-13 | Minor | Bounding `batch.total` after producers adopt v1 would be a breaking (major) contract change |
 
 ### 18.3 Residual risks accepted in the design

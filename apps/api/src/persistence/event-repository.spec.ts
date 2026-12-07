@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Queryable } from './queryable.js';
 import {
   BATCH_POSITION_CONSTRAINT,
+  BATCH_FIELDS_CHECK,
   BATCH_SEQUENCE_CHECK,
   EVENT_ID_CONSTRAINT,
   insertAcceptedEvent,
@@ -140,15 +141,18 @@ describe('insertAcceptedEvent', () => {
     expect(insertAttempted).toBe(true);
   });
 
-  it('maps the batch check violation to BATCH_SEQUENCE_OUT_OF_RANGE', async () => {
-    const db = fakeDb(async () => {
-      throw { code: '23514', constraint: BATCH_SEQUENCE_CHECK };
-    });
-    expect(await insertAcceptedEvent(db, record)).toEqual({
-      class: 'rejected',
-      reason: 'BATCH_SEQUENCE_OUT_OF_RANGE',
-    });
-  });
+  it.each([BATCH_SEQUENCE_CHECK, BATCH_FIELDS_CHECK])(
+    'maps the %s violation to BATCH_SEQUENCE_OUT_OF_RANGE',
+    async (constraint) => {
+      const db = fakeDb(async () => {
+        throw { code: '23514', constraint };
+      });
+      expect(await insertAcceptedEvent(db, record)).toEqual({
+        class: 'rejected',
+        reason: 'BATCH_SEQUENCE_OUT_OF_RANGE',
+      });
+    },
+  );
 
   it('re-reads on an eventId unique violation', async () => {
     const db = fakeDb(async (text) => {

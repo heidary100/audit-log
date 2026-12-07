@@ -63,14 +63,21 @@ live only in `event` (no columns until a filtering need is approved).
 | unique (`eventId`) | Idempotency; at most one stored row per `eventId` |
 | unique (`producerId`, `batchId`, `batchSequence`) where `batchId` is not null | One item per batch position, per producer namespace |
 | check `batchSequence < batchTotal` | Defence in depth for the semantic rule |
+| check batch fields complete | When `batchId` is set: `batchSequence`/`batchTotal` non-null, sequence ≥ 0, total ≥ 1, sequence < total (M3 additive migration) |
 | (`occurredAt` desc, `id` desc) | Default ordering and cursors |
 | (`receivedAt`, `id`) | Incremental traversal; retention scans |
 | (`producerId`, `batchId`) | Batch derivation |
+| (`batchId`, `occurredAt` desc, `id` desc) | `batchId` query without `producerId`, preserving default ordering (M3 EXPLAIN-justified) |
 | (`producerId`, `occurredAt`), (`sourceProduct`, `occurredAt`) | Per-producer / per-product queries |
 | (`actorId`, `occurredAt`), (`actorIdentifier`, `occurredAt`), (`actorIdentifierHmac`, `occurredAt`) | Per-actor queries; attempted-identity lookup is not exposed in v1 (T5 deferred) |
 | (`entityType`, `entityId`, `occurredAt`) | Per-entity history |
 | (`action`, `occurredAt`), (`outcome`, `occurredAt`) | Filtered queries |
 | (`requestId`), (`correlationId`) | Trace-back |
+
+M3 additive migrations add the `(batchId, occurredAt DESC, id DESC)` query
+index and the `audit_events_batch_fields_check` constraint (batch fields
+complete/in-range when `batchId` is present). Both are additive and retain the
+existing `batchSequence < batchTotal` check.
 
 ## 3. `ingestion_rejections` — one row per rejected message
 

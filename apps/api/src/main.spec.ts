@@ -1,27 +1,45 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
-  const configGet = vi.fn();
+  const configGet = vi.fn((key: string): unknown => {
+    if (key === 'INGEST_VISIBILITY_LAG_SECONDS') {
+      return 30;
+    }
+    if (key === 'INGEST_TRANSACTION_TIMEOUT_MS') {
+      return 25_000;
+    }
+    return undefined;
+  });
+  const queryRaw = vi.fn(async () => [{ transaction_timeout: '25s' }]);
+  const provider = {
+    get: configGet,
+    $queryRaw: queryRaw,
+  };
   const app = {
     disable: vi.fn(),
     enableShutdownHooks: vi.fn(),
-    get: vi.fn(() => ({ get: configGet })),
+    get: vi.fn(() => provider),
     listen: vi.fn(),
   };
   return {
     app,
     create: vi.fn(async () => app),
     configGet,
+    queryRaw,
     log: vi.fn(),
     error: vi.fn(),
   };
 });
 
-vi.mock('@nestjs/core', () => ({
-  NestFactory: {
-    create: mocks.create,
-  },
-}));
+vi.mock('@nestjs/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@nestjs/core')>();
+  return {
+    ...actual,
+    NestFactory: {
+      create: mocks.create,
+    },
+  };
+});
 
 vi.mock('@nestjs/common', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@nestjs/common')>();
@@ -35,6 +53,19 @@ import { bootstrap, main } from '../src/main.js';
 const originalExitCode = process.exitCode;
 
 describe('bootstrap (main.ts)', () => {
+  beforeEach(() => {
+    mocks.configGet.mockImplementation((key: string): unknown => {
+      if (key === 'INGEST_VISIBILITY_LAG_SECONDS') {
+        return 30;
+      }
+      if (key === 'INGEST_TRANSACTION_TIMEOUT_MS') {
+        return 25_000;
+      }
+      return undefined;
+    });
+    mocks.queryRaw.mockResolvedValue([{ transaction_timeout: '25s' }]);
+  });
+
   afterEach(() => {
     vi.clearAllMocks();
     process.exitCode = originalExitCode;
@@ -54,7 +85,18 @@ describe('bootstrap (main.ts)', () => {
   });
 
   it('reads PORT from the ConfigService when it is set', async () => {
-    mocks.configGet.mockReturnValue(4123);
+    mocks.configGet.mockImplementation((key: string): unknown => {
+      if (key === 'PORT') {
+        return 4123;
+      }
+      if (key === 'INGEST_VISIBILITY_LAG_SECONDS') {
+        return 30;
+      }
+      if (key === 'INGEST_TRANSACTION_TIMEOUT_MS') {
+        return 25_000;
+      }
+      return undefined;
+    });
     await bootstrap();
     expect(mocks.configGet).toHaveBeenCalledWith('PORT', { infer: true });
     expect(mocks.app.listen).toHaveBeenCalledWith(4123, '127.0.0.1');
@@ -64,8 +106,22 @@ describe('bootstrap (main.ts)', () => {
     );
   });
 
+  it('verifies the PostgreSQL transaction_timeout at startup', async () => {
+    await bootstrap();
+    expect(mocks.queryRaw).toHaveBeenCalledOnce();
+    const call = mocks.queryRaw.mock.calls[0] as unknown as
+      | [{ strings: string[] }]
+      | undefined;
+    expect(call?.[0]).toMatchObject({ strings: ['SHOW transaction_timeout'] });
+  });
+
+  it('fails startup when PostgreSQL reports a disabled transaction_timeout', async () => {
+    mocks.queryRaw.mockResolvedValueOnce([{ transaction_timeout: '0' }]);
+    await expect(bootstrap()).rejects.toThrow(/must not be disabled/);
+    expect(mocks.app.listen).not.toHaveBeenCalled();
+  });
+
   it('falls back to the default port 3100 when PORT is missing', async () => {
-    mocks.configGet.mockReturnValue(undefined);
     await bootstrap();
     expect(mocks.app.listen).toHaveBeenCalledWith(3100, '127.0.0.1');
     expect(mocks.log).toHaveBeenCalledWith(

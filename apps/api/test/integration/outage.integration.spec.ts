@@ -137,6 +137,7 @@ describe.skipIf(!integrationEnabled)('serial outage and operator recovery', () =
       securityAlert: () => undefined,
       rejection: () => undefined,
       outage: () => undefined,
+      query: () => undefined,
     };
     const processor = new MessageProcessor({
       classify: (input) =>

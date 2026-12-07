@@ -3,6 +3,7 @@ import { buildBrokerOperatorConfig } from './config.js';
 
 function env(overrides: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   return {
+    NODE_ENV: 'development',
     RABBITMQ_DEFAULT_USER: 'audit',
     RABBITMQ_DEFAULT_PASS: 'audit-password',
     AMQP_BOOTSTRAP_URL: 'amqp://audit-bootstrap:bootstrap-password@127.0.0.1:5672',
@@ -106,8 +107,13 @@ describe('buildBrokerOperatorConfig', () => {
     );
   });
 
-  it('defaults NODE_ENV and rejects an unknown environment', () => {
-    expect(buildBrokerOperatorConfig(env({ NODE_ENV: '' })).nodeEnv).toBe('development');
+  it('requires an explicit NODE_ENV and rejects an unknown environment', () => {
+    expect(() => buildBrokerOperatorConfig(env({ NODE_ENV: undefined }))).toThrow(
+      /NODE_ENV must be explicitly/,
+    );
+    expect(() => buildBrokerOperatorConfig(env({ NODE_ENV: '' }))).toThrow(
+      /NODE_ENV must be explicitly/,
+    );
     expect(() => buildBrokerOperatorConfig(env({ NODE_ENV: 'staging' }))).toThrow(
       /NODE_ENV must be/,
     );

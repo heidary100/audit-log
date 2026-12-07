@@ -26,6 +26,10 @@ export default defineConfig({
       DATABASE_URL: 'postgresql://audit_app:ci-placeholder@127.0.0.1:5433/audit_logs',
       AMQP_CONSUMER_URL: 'amqp://audit-consumer-dev:ci-placeholder@127.0.0.1:5672',
       RABBITMQ_MAX_MESSAGE_SIZE: '1048576',
+      // Deterministic test-only cursor key material (32 zero bytes). Never a
+      // development or production secret.
+      AUDIT_CURSOR_HMAC_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      AUDIT_CURSOR_ACTIVE_KEY_ID: 'test-key-1',
     },
     coverage: {
       provider: 'v8',

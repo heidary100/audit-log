@@ -4,15 +4,18 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { AppEnv } from './config/env.validation.js';
+import { assertRuntimeTransactionTimeout } from './config/transaction-timeout.js';
 import { AppModule } from './app.module.js';
+import { Prisma } from './generated/prisma/client.js';
+import { PrismaService } from './prisma/prisma.service.js';
 
 const DEFAULT_PORT = 3100;
 const HOST = '127.0.0.1';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  // Zero-dependency fingerprinting hardening; full security headers (helmet)
-  // remain a Phase 5 item.
+  // Zero-dependency fingerprinting hardening; the `/v1` response security
+  // headers (and opt-in HSTS) are applied by ResponseHeadersMiddleware.
   app.disable('x-powered-by');
   // Registers SIGINT/SIGTERM handlers that close the app and trigger
   // onModuleDestroy hooks (PrismaClient $disconnect).
@@ -20,6 +23,22 @@ async function bootstrap(): Promise<void> {
 
   const config = app.get(ConfigService<AppEnv, true>);
   const port = config.get('PORT', { infer: true }) ?? DEFAULT_PORT;
+
+  // Startup proof for the visibility horizon (R-09 values are proposed, not
+  // decided): the configured lag must strictly exceed the maximum ingestion
+  // transaction duration, and PostgreSQL must report a non-zero value no
+  // greater than that maximum on the runtime connection.
+  const prisma = app.get(PrismaService);
+  await assertRuntimeTransactionTimeout(
+    {
+      lagSeconds: config.get('INGEST_VISIBILITY_LAG_SECONDS', { infer: true }),
+      transactionTimeoutMs: config.get('INGEST_TRANSACTION_TIMEOUT_MS', { infer: true }),
+    },
+    async () =>
+      prisma.$queryRaw<ReadonlyArray<Record<string, unknown>>>(
+        Prisma.sql`SHOW transaction_timeout`,
+      ),
+  );
 
   await app.listen(port, HOST);
   Logger.log(`Admin Audit Logging API listening on http://${HOST}:${port}`, 'Bootstrap');

@@ -11,6 +11,20 @@ Schema 2020-12 dialect). It references
 and for every filter that corresponds to an event field. Where this
 document and the OpenAPI file disagree, the OpenAPI file is correct.
 
+## 0. Implementation status (M3 development scope, not accepted)
+
+`GET /v1/events`, `GET /v1/events/{eventId}` and
+`GET /v1/producers/{producerId}/batches/{batchId}` are implemented for the
+development/synthetic scope with Keycloak bearer authentication. Response
+hardening (`Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: no-referrer`, no ETag) and the `/v1` catch-all/405
+`Allow: GET` behavior are API implementation extensions, not new canonical
+OpenAPI definitions. ETag suppression is scoped to the `/v1` response and does
+not disable ETags for `/health` or `/metrics`. HSTS is emitted only when `ENABLE_HSTS=true` and the
+request is directly TLS (`request.secure`); no trusted-proxy configuration is
+approved, so an upstream TLS-terminating proxy must own HSTS. M3 is **not**
+production-ready and has not been accepted; O1/O2/O7/T5/T9/R-09 remain open.
+
 ## 1. Scope
 
 - The **read path** for internal products and authorized users. Ingestion

@@ -7,9 +7,47 @@
  * live in a separate operator environment and are never read by the consumer.
  */
 
+import { assertAuditReadAccessPolicy } from '../auth/audit-read-access-policy.js';
+import {
+  assertExplicitProductionSettings,
+  assertM3ProductionGuards,
+} from '../auth/oidc-config-guards.js';
+import { validateCursorKeyConfig } from './cursor-key.js';
+import { assertVisibilityHorizon } from './transaction-timeout.js';
+
 export const NODE_ENVS = ['development', 'test', 'production'] as const;
 
 export type NodeEnv = (typeof NODE_ENVS)[number];
+
+export const KEYCLOAK_ROLE_SOURCES = ['realm', 'client'] as const;
+
+export type KeycloakRoleSource = (typeof KEYCLOAK_ROLE_SOURCES)[number];
+
+export const KEYCLOAK_TOKEN_TYPES = ['Bearer'] as const;
+
+export type KeycloakTokenType = (typeof KEYCLOAK_TOKEN_TYPES)[number];
+
+export const ALLOWED_JWT_ALGORITHMS = [
+  'RS256',
+  'RS384',
+  'RS512',
+  'PS256',
+  'PS384',
+  'PS512',
+  'ES256',
+  'ES384',
+  'ES512',
+] as const;
+
+export type JwtAlgorithm = (typeof ALLOWED_JWT_ALGORITHMS)[number];
+
+export const AUDIT_READ_SCOPES = ['global'] as const;
+
+export type AuditReadScope = (typeof AUDIT_READ_SCOPES)[number];
+
+export const CURSOR_TTL_MAX_SECONDS = 86_400;
+
+export const QUERY_RATE_LIMIT_MAX_KEYS_LIMIT = 1_000_000;
 
 /**
  * Credentials and deployment inputs that must never be read by the runtime.
@@ -27,6 +65,8 @@ export const RUNTIME_OPERATOR_ONLY_KEYS = [
   'AMQP_PRODUCER_URL',
   'DATABASE_MIGRATION_URL',
   'DATABASE_BOOTSTRAP_URL',
+  'KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME',
+  'KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD',
 ] as const;
 
 export const RUNTIME_DATABASE_USER = 'audit_app';
@@ -73,6 +113,36 @@ export interface AppEnv {
   REJECTION_STORE_ALERT_RATIO: number;
   REJECTION_STORE_RESEED_INTERVAL_SECONDS: number;
 
+  KEYCLOAK_ISSUER_URL: string;
+  KEYCLOAK_CLIENT_ID: string;
+  KEYCLOAK_AUDIENCE: string;
+  KEYCLOAK_ROLE_SOURCE: KeycloakRoleSource;
+  KEYCLOAK_AUDIT_READ_ROLE: string;
+  KEYCLOAK_TOKEN_TYPE: KeycloakTokenType;
+  KEYCLOAK_JWKS_URI: string | undefined;
+  KEYCLOAK_HTTP_TIMEOUT_MS: number;
+  KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS: number;
+  KEYCLOAK_CLOCK_TOLERANCE_SECONDS: number;
+  KEYCLOAK_ALLOWED_ALGORITHMS: JwtAlgorithm[];
+
+  AUDIT_READ_SCOPE: AuditReadScope | undefined;
+  AUDIT_SYNTHETIC_DATA_ONLY: boolean;
+
+  AUDIT_CURSOR_HMAC_KEY: string;
+  AUDIT_CURSOR_ACTIVE_KEY_ID: string;
+  AUDIT_CURSOR_PREVIOUS_HMAC_KEY: string | undefined;
+  AUDIT_CURSOR_PREVIOUS_KEY_ID: string | undefined;
+  AUDIT_CURSOR_TTL_SECONDS: number;
+
+  QUERY_RATE_LIMIT_WINDOW_SECONDS: number;
+  QUERY_RATE_LIMIT_MAX_REQUESTS: number;
+  QUERY_RATE_LIMIT_MAX_KEYS: number;
+
+  BATCH_STALE_AFTER_SECONDS: number;
+  INGEST_VISIBILITY_LAG_SECONDS: number;
+  INGEST_TRANSACTION_TIMEOUT_MS: number;
+  ENABLE_HSTS: boolean;
+
   DB_BOOTSTRAP_CREATEDB: boolean;
 }
 
@@ -110,6 +180,17 @@ function optionalString(
   const value = config[key];
   if (value === undefined) {
     return defaultValue;
+  }
+  return requireString(config, key);
+}
+
+function optionalStringValue(
+  config: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const value = config[key];
+  if (value === undefined || value === '') {
+    return undefined;
   }
   return requireString(config, key);
 }
@@ -227,13 +308,137 @@ function parseUrlWithIdentity(
   return raw;
 }
 
+function stringWithDevelopmentDefault(
+  config: Record<string, unknown>,
+  key: string,
+  nodeEnv: NodeEnv,
+  developmentDefault: string,
+): string {
+  const value = config[key];
+  if (value === undefined || value === '') {
+    if (nodeEnv === 'production') {
+      throw new Error(`Invalid environment: ${key} is required in production`);
+    }
+    return developmentDefault;
+  }
+  return requireString(config, key);
+}
+
+function parseEnum<T extends string>(
+  config: Record<string, unknown>,
+  key: string,
+  allowed: readonly T[],
+  nodeEnv: NodeEnv,
+  developmentDefault: T,
+): T {
+  const raw = config[key];
+  if (raw === undefined || raw === '') {
+    if (nodeEnv === 'production') {
+      throw new Error(`Invalid environment: ${key} is required in production`);
+    }
+    return developmentDefault;
+  }
+  if (typeof raw !== 'string' || !(allowed as readonly string[]).includes(raw)) {
+    throw new Error(
+      `Invalid environment: ${key} must be one of ${allowed.join(', ')} (got ${String(raw)})`,
+    );
+  }
+  return raw as T;
+}
+
+function assertSecureOutsideDevelopment(raw: string, key: string, nodeEnv: NodeEnv): void {
+  if (nodeEnv === 'development' || nodeEnv === 'test') {
+    return;
+  }
+  const url = new URL(raw);
+  if (url.protocol !== 'https:') {
+    throw new Error(`Invalid environment: ${key} must use HTTPS outside development/test`);
+  }
+}
+
+function parseHttpUrl(
+  config: Record<string, unknown>,
+  key: string,
+  nodeEnv: NodeEnv,
+  developmentDefault: string,
+): string {
+  const raw = stringWithDevelopmentDefault(config, key, nodeEnv, developmentDefault);
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`Invalid environment: ${key} must be a valid URL`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`Invalid environment: ${key} must be an HTTP or HTTPS URL`);
+  }
+  assertSecureOutsideDevelopment(raw, key, nodeEnv);
+  return raw;
+}
+
+function parseOptionalHttpUrl(
+  config: Record<string, unknown>,
+  key: string,
+  nodeEnv: NodeEnv,
+): string | undefined {
+  const raw = config[key];
+  if (raw === undefined || raw === '') {
+    return undefined;
+  }
+  const value = requireString(config, key);
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`Invalid environment: ${key} must be a valid URL`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`Invalid environment: ${key} must be an HTTP or HTTPS URL`);
+  }
+  assertSecureOutsideDevelopment(value, key, nodeEnv);
+  return value;
+}
+
+function parseJwtAlgorithms(
+  config: Record<string, unknown>,
+  key: string,
+  nodeEnv: NodeEnv,
+): JwtAlgorithm[] {
+  const raw = config[key];
+  let parts: string[];
+  if (raw === undefined || raw === '') {
+    if (nodeEnv === 'production') {
+      throw new Error(`Invalid environment: ${key} is required in production`);
+    }
+    parts = ['RS256'];
+  } else {
+    parts = String(raw)
+      .split(',')
+      .map((part) => part.trim());
+  }
+
+  if (parts.length === 0 || parts.some((part) => part === '')) {
+    throw new Error(`Invalid environment: ${key} must be a comma-separated algorithm list`);
+  }
+  const result: JwtAlgorithm[] = [];
+  for (const part of parts) {
+    if (!(ALLOWED_JWT_ALGORITHMS as readonly string[]).includes(part)) {
+      throw new Error(
+        `Invalid environment: ${key} contains an unsupported or dangerous algorithm: ${part}`,
+      );
+    }
+    result.push(part as JwtAlgorithm);
+  }
+  return result;
+}
+
 function assertBackoffRange(key: string, initial: number, maximum: number): void {
   if (maximum < initial) {
     throw new Error(`Invalid environment: ${key} maximum must be greater than or equal to its initial value`);
   }
 }
 
-function assertProductionGuards(env: AppEnv): void {
+export function assertM2ProductionGuards(env: AppEnv): void {
   if (env.NODE_ENV !== 'production') {
     return;
   }
@@ -282,14 +487,17 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
   const nodeEnvRaw = config['NODE_ENV'];
   let nodeEnv: NodeEnv;
   if (nodeEnvRaw === undefined || nodeEnvRaw === '') {
-    nodeEnv = 'development';
-  } else if (typeof nodeEnvRaw === 'string' && isNodeEnv(nodeEnvRaw)) {
+    throw new Error('Invalid environment: NODE_ENV is required (development, test or production)');
+  }
+  if (typeof nodeEnvRaw === 'string' && isNodeEnv(nodeEnvRaw)) {
     nodeEnv = nodeEnvRaw;
   } else {
     throw new Error(
       `Invalid environment: NODE_ENV must be one of ${NODE_ENVS.join(', ')} (got ${String(nodeEnvRaw)})`,
     );
   }
+
+  assertExplicitProductionSettings(config, nodeEnv);
 
   const maxMessageSize = parseInteger(config, 'RABBITMQ_MAX_MESSAGE_SIZE', { min: 1 });
   if (maxMessageSize !== RABBITMQ_MAX_MESSAGE_SIZE) {
@@ -414,18 +622,158 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
       { min: 1, defaultValue: 60 },
     ),
 
+    KEYCLOAK_ISSUER_URL: parseHttpUrl(
+      config,
+      'KEYCLOAK_ISSUER_URL',
+      nodeEnv,
+      'http://127.0.0.1:8180/realms/audit-dev',
+    ),
+    KEYCLOAK_CLIENT_ID: stringWithDevelopmentDefault(
+      config,
+      'KEYCLOAK_CLIENT_ID',
+      nodeEnv,
+      'audit-service',
+    ),
+    KEYCLOAK_AUDIENCE: stringWithDevelopmentDefault(
+      config,
+      'KEYCLOAK_AUDIENCE',
+      nodeEnv,
+      'audit-service',
+    ),
+    KEYCLOAK_ROLE_SOURCE: parseEnum(
+      config,
+      'KEYCLOAK_ROLE_SOURCE',
+      KEYCLOAK_ROLE_SOURCES,
+      nodeEnv,
+      'realm',
+    ),
+    KEYCLOAK_AUDIT_READ_ROLE: stringWithDevelopmentDefault(
+      config,
+      'KEYCLOAK_AUDIT_READ_ROLE',
+      nodeEnv,
+      'audit.read',
+    ),
+    KEYCLOAK_TOKEN_TYPE: parseEnum(
+      config,
+      'KEYCLOAK_TOKEN_TYPE',
+      KEYCLOAK_TOKEN_TYPES,
+      nodeEnv,
+      'Bearer',
+    ),
+    KEYCLOAK_JWKS_URI: parseOptionalHttpUrl(config, 'KEYCLOAK_JWKS_URI', nodeEnv),
+    KEYCLOAK_HTTP_TIMEOUT_MS: parseInteger(
+      config,
+      'KEYCLOAK_HTTP_TIMEOUT_MS',
+      defaultWhenDevelopment(nodeEnv, 5_000),
+    ),
+    KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS: parseInteger(
+      config,
+      'KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS',
+      defaultWhenDevelopment(nodeEnv, 300),
+    ),
+    KEYCLOAK_CLOCK_TOLERANCE_SECONDS: parseInteger(
+      config,
+      'KEYCLOAK_CLOCK_TOLERANCE_SECONDS',
+      {
+        min: 0,
+        ...(nodeEnv === 'production' ? {} : { defaultValue: 10 }),
+      },
+    ),
+    KEYCLOAK_ALLOWED_ALGORITHMS: parseJwtAlgorithms(
+      config,
+      'KEYCLOAK_ALLOWED_ALGORITHMS',
+      nodeEnv,
+    ),
+
+    AUDIT_READ_SCOPE: parseAuditReadScope(config),
+    AUDIT_SYNTHETIC_DATA_ONLY: parseBoolean(config, 'AUDIT_SYNTHETIC_DATA_ONLY', false),
+
+    AUDIT_CURSOR_HMAC_KEY: requireString(config, 'AUDIT_CURSOR_HMAC_KEY'),
+    AUDIT_CURSOR_ACTIVE_KEY_ID: requireString(config, 'AUDIT_CURSOR_ACTIVE_KEY_ID'),
+    AUDIT_CURSOR_PREVIOUS_HMAC_KEY: optionalStringValue(
+      config,
+      'AUDIT_CURSOR_PREVIOUS_HMAC_KEY',
+    ),
+    AUDIT_CURSOR_PREVIOUS_KEY_ID: optionalStringValue(config, 'AUDIT_CURSOR_PREVIOUS_KEY_ID'),
+    AUDIT_CURSOR_TTL_SECONDS: parseInteger(config, 'AUDIT_CURSOR_TTL_SECONDS', {
+      min: 1,
+      max: CURSOR_TTL_MAX_SECONDS,
+      ...(nodeEnv === 'production' ? {} : { defaultValue: 900 }),
+    }),
+
+    QUERY_RATE_LIMIT_WINDOW_SECONDS: parseInteger(
+      config,
+      'QUERY_RATE_LIMIT_WINDOW_SECONDS',
+      defaultWhenDevelopment(nodeEnv, 60),
+    ),
+    QUERY_RATE_LIMIT_MAX_REQUESTS: parseInteger(
+      config,
+      'QUERY_RATE_LIMIT_MAX_REQUESTS',
+      defaultWhenDevelopment(nodeEnv, 120),
+    ),
+    QUERY_RATE_LIMIT_MAX_KEYS: parseInteger(config, 'QUERY_RATE_LIMIT_MAX_KEYS', {
+      min: 1,
+      max: QUERY_RATE_LIMIT_MAX_KEYS_LIMIT,
+      ...(nodeEnv === 'production' ? {} : { defaultValue: 10_000 }),
+    }),
+
+    BATCH_STALE_AFTER_SECONDS: parseInteger(
+      config,
+      'BATCH_STALE_AFTER_SECONDS',
+      defaultWhenDevelopment(nodeEnv, 3_600),
+    ),
+    INGEST_VISIBILITY_LAG_SECONDS: parseInteger(
+      config,
+      'INGEST_VISIBILITY_LAG_SECONDS',
+      defaultWhenDevelopment(nodeEnv, 30),
+    ),
+    INGEST_TRANSACTION_TIMEOUT_MS: parseInteger(
+      config,
+      'INGEST_TRANSACTION_TIMEOUT_MS',
+      defaultWhenDevelopment(nodeEnv, 25_000),
+    ),
+    ENABLE_HSTS: parseBoolean(config, 'ENABLE_HSTS', false),
+
     DB_BOOTSTRAP_CREATEDB: parseBoolean(config, 'DB_BOOTSTRAP_CREATEDB', false),
   };
 
+  validateCursorKeyConfig({
+    activeKey: env.AUDIT_CURSOR_HMAC_KEY,
+    activeKeyId: env.AUDIT_CURSOR_ACTIVE_KEY_ID,
+    previousKey: env.AUDIT_CURSOR_PREVIOUS_HMAC_KEY ?? '',
+    previousKeyId: env.AUDIT_CURSOR_PREVIOUS_KEY_ID ?? '',
+  });
+
+  assertVisibilityHorizon({
+    lagSeconds: env.INGEST_VISIBILITY_LAG_SECONDS,
+    transactionTimeoutMs: env.INGEST_TRANSACTION_TIMEOUT_MS,
+  });
+  assertM3ProductionGuards(env);
+  assertAuditReadAccessPolicy(env);
   assertBackoffRange(
     'AMQP_RECONNECT',
     env.AMQP_RECONNECT_INITIAL_MS,
     env.AMQP_RECONNECT_MAX_MS,
   );
   assertBackoffRange('INGEST_PROBE', env.INGEST_PROBE_INITIAL_MS, env.INGEST_PROBE_MAX_MS);
-  assertProductionGuards(env);
+  assertM2ProductionGuards(env);
 
   return env;
+}
+
+function parseAuditReadScope(
+  config: Record<string, unknown>,
+): AuditReadScope | undefined {
+  const raw = config['AUDIT_READ_SCOPE'];
+  if (raw === undefined || raw === '') {
+    return undefined;
+  }
+  if (typeof raw !== 'string' || !(AUDIT_READ_SCOPES as readonly string[]).includes(raw)) {
+    throw new Error(
+      `Invalid environment: AUDIT_READ_SCOPE must be one of ${AUDIT_READ_SCOPES.join(', ')} in M3 (got ${String(raw)})`,
+    );
+  }
+  return raw as AuditReadScope;
 }
 
 function isNodeEnv(value: string): value is NodeEnv {

@@ -16,6 +16,7 @@ export const DEPENDENCY_SQLSTATES = new Set([
   '54000',
   '42P01',
   '42703',
+  '25P04',
 ]);
 
 export type PersistenceFailureClass = 'transient' | 'dependency_unavailable';

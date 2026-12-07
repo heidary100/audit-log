@@ -96,6 +96,7 @@ model AuditEvent {
   @@index([occurredAt(sort: Desc), id(sort: Desc)])
   @@index([receivedAt, id])
   @@index([producerId, batchId])
+  @@index([batchId, occurredAt(sort: Desc), id(sort: Desc)])
   @@index([producerId, occurredAt])
   @@index([sourceProduct, occurredAt])
   @@index([actorId, occurredAt])

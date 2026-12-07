@@ -73,6 +73,7 @@ describe.skipIf(!integrationEnabled)('rejection-write fault injection (test-only
       securityAlert: () => undefined,
       rejection: () => undefined,
       outage: () => undefined,
+      query: () => undefined,
     };
     const processor = new MessageProcessor({
       classify: (input) =>

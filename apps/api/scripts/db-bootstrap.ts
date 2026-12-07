@@ -33,10 +33,27 @@ function requireEnv(name: string): string {
   return value;
 }
 
+function requireNodeEnv(): NodeEnv {
+  const value = process.env['NODE_ENV'];
+  if (value === 'development' || value === 'test' || value === 'production') {
+    return value;
+  }
+  throw new Error('NODE_ENV must be explicitly development, test or production');
+}
+
+function requirePositiveInteger(name: string): number {
+  const value = Number(requireEnv(name));
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`${name} must be a positive integer`);
+  }
+  return value;
+}
+
 async function main(): Promise<void> {
-  const nodeEnv = (process.env['NODE_ENV'] ?? 'development') as NodeEnv;
-  const grantCreatedb = (process.env['DB_BOOTSTRAP_CREATEDB'] ?? 'true') !== 'false';
+  const nodeEnv = requireNodeEnv();
+  const grantCreatedb = process.env['DB_BOOTSTRAP_CREATEDB'] === 'true';
   const bootstrapUrl = requireEnv('DATABASE_BOOTSTRAP_URL');
+  const transactionTimeoutMs = requirePositiveInteger('INGEST_TRANSACTION_TIMEOUT_MS');
 
   const migrationRole = parseRoleUrl(requireEnv('DATABASE_MIGRATION_URL'), MIGRATION_ROLE);
   const applicationRole = parseRoleUrl(requireEnv('DATABASE_URL'), APPLICATION_ROLE);
@@ -49,6 +66,7 @@ async function main(): Promise<void> {
       grantCreatedb,
       migrationRole,
       applicationRole,
+      transactionTimeoutMs,
     });
     process.stdout.write(
       `Role bootstrap complete. created=[${result.created.join(',')}] updated=[${result.updated.join(',')}]\n`,

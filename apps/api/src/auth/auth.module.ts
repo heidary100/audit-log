@@ -1,0 +1,59 @@
+import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { AppEnv } from '../config/env.validation.js';
+import { OidcJwksClient } from './jwks-client.js';
+import { OidcTokenVerifier, type TokenVerifierConfig } from './token-verifier.js';
+import { OIDC_JWKS_CLIENT, OIDC_TOKEN_VERIFIER } from './tokens.js';
+
+/** Build the configured OIDC/JWKS client (exported for focused unit tests). */
+export function buildJwksClient(config: ConfigService<AppEnv, true>): OidcJwksClient {
+  const nodeEnv = config.get('NODE_ENV', { infer: true });
+  const jwksUri = config.get('KEYCLOAK_JWKS_URI', { infer: true });
+  return new OidcJwksClient({
+    issuer: config.get('KEYCLOAK_ISSUER_URL', { infer: true }),
+    ...(jwksUri === undefined ? {} : { jwksUri }),
+    timeoutMs: config.get('KEYCLOAK_HTTP_TIMEOUT_MS', { infer: true }),
+    cacheMaxAgeSeconds: config.get('KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS', { infer: true }),
+    allowInsecureHttp: nodeEnv === 'development' || nodeEnv === 'test',
+  });
+}
+
+/** Build the configured token verifier over the JWKS interface. */
+export function buildTokenVerifier(
+  config: ConfigService<AppEnv, true>,
+  keys: OidcJwksClient,
+): OidcTokenVerifier {
+  const tokenConfig: TokenVerifierConfig = {
+    issuer: config.get('KEYCLOAK_ISSUER_URL', { infer: true }),
+    audience: config.get('KEYCLOAK_AUDIENCE', { infer: true }),
+    clientId: config.get('KEYCLOAK_CLIENT_ID', { infer: true }),
+    roleSource: config.get('KEYCLOAK_ROLE_SOURCE', { infer: true }),
+    roleName: config.get('KEYCLOAK_AUDIT_READ_ROLE', { infer: true }),
+    tokenType: config.get('KEYCLOAK_TOKEN_TYPE', { infer: true }),
+    clockToleranceSeconds: config.get('KEYCLOAK_CLOCK_TOLERANCE_SECONDS', { infer: true }),
+    allowedAlgorithms: config.get('KEYCLOAK_ALLOWED_ALGORITHMS', { infer: true }),
+  };
+  return new OidcTokenVerifier(tokenConfig, keys);
+}
+
+/**
+ * Keycloak OIDC verification provider. The verifier is exposed behind a
+ * small interface so tests can inject a local JWKS fixture or a fake without
+ * network I/O, while production uses the real discovery/JWKS client.
+ */
+@Module({
+  providers: [
+    {
+      provide: OIDC_JWKS_CLIENT,
+      inject: [ConfigService],
+      useFactory: buildJwksClient,
+    },
+    {
+      provide: OIDC_TOKEN_VERIFIER,
+      inject: [ConfigService, OIDC_JWKS_CLIENT],
+      useFactory: buildTokenVerifier,
+    },
+  ],
+  exports: [OIDC_TOKEN_VERIFIER],
+})
+export class AuthModule {}

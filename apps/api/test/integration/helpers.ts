@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 import type { Queryable, QueryResultLike } from '../../src/persistence/queryable.js';
 import type { AcceptedEventRecord } from '../../src/persistence/event-repository.js';
 import { projectDatabaseUrl } from '../project-database.js';
@@ -19,7 +19,7 @@ export function migrationPool(): Pool {
 }
 
 /** Structural adapter so pg.Pool satisfies the repository Queryable seam. */
-export function queryable(pool: Pool): Queryable {
+export function queryable(pool: Pool | PoolClient): Queryable {
   return {
     query<Row = Record<string, unknown>>(
       text: string,

@@ -15,6 +15,29 @@ All ports bind to **loopback only** (`127.0.0.1`).
 | postgres  | `postgres:18.7`             | `5433`    | `5432`         | `pg_isready`                                  |
 | rabbitmq  | `rabbitmq:4.4.1-management` | `5672`    | `5672` (AMQP)  | `rabbitmq-diagnostics -q ping`                |
 |           |                             | `15672`   | `15672` (mgmt) |                                               |
+| keycloak  | `quay.io/keycloak/keycloak:26.4.7` (index digest pinned) | `8180` | `8080` | discovery endpoint check |
+
+## Development-only Keycloak (O7/C-13)
+
+`infra/keycloak/audit-dev-realm.json` is a checked-in **development-only**
+realm fixture: realm `audit-dev`, public client `audit-service` with an
+audience mapper, realm role `audit.read`, and synthetic users
+`audit-reader` (role) and `audit-no-role` (no role). Passwords are clearly fake
+and must never be reused. The service is imported on start (`--import-realm`)
+and is reachable only on `127.0.0.1:8180`:
+
+```bash
+docker compose -f infra/docker-compose.yml up -d keycloak
+curl -sS http://127.0.0.1:8180/realms/audit-dev/.well-known/openid-configuration
+curl -sS -X POST http://127.0.0.1:8180/realms/audit-dev/protocol/openid-connect/token \
+  -H 'content-type: application/x-www-form-urlencoded' \
+  --data 'grant_type=password&client_id=audit-service&username=audit-reader&password=audit-reader-dev-password'
+```
+
+The development realm is not an O7 decision and must never be used in
+production. The bootstrap administrator comes from the operator environment
+(`KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME` / `KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD`),
+not the runtime schema.
 
 PostgreSQL 18.7 provides `transaction_timeout`, which the visibility horizon
 in `docs/api.md` §4 depends on. RabbitMQ 4.4.1 (≥ 4.3 required) provides the

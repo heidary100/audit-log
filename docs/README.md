@@ -5,9 +5,11 @@ documentation baseline is **Proposed**. The **M1 foundation is implemented
 and was accepted by the repository owner on 2026-12-06**
 ([acceptance record](reviews/m1-foundation-acceptance-2026-12-06.md)); **M2
 ingestion is implemented and was accepted for development/synthetic scope on
-2026-12-07**. Acceptance is not production-readiness approval and approves no
-ADR. The query API, authentication and the full console are not implemented.
-All ADRs remain Proposed.
+2026-12-07**. **M3 query/authentication implementation is in progress and is
+not accepted**; the event and batch query endpoints work for the
+development/synthetic scope only. Acceptance is not production-readiness
+approval and approves no ADR. The full console is not implemented. All ADRs
+remain Proposed.
 
 ## Start here
 

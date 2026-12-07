@@ -22,7 +22,7 @@ function fakeMetrics(): IngestMetrics {
 }
 
 function fakeLogger(): SafeLogger {
-  return { securityAlert: vi.fn(), rejection: vi.fn(), outage: vi.fn() };
+  return { securityAlert: vi.fn(), rejection: vi.fn(), outage: vi.fn(), query: vi.fn() };
 }
 
 function delivery(overrides: Partial<ConsumerDelivery> = {}): ConsumerDelivery {

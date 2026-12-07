@@ -17,6 +17,8 @@ import { RejectionBudgetService } from '../../src/rejection/budget-service.js';
 import { persistRejection } from '../../src/rejection/rejection-store.js';
 import { classifyDelivery } from '../../src/validation/delivery-classifier.js';
 import { loadEventSchema } from '../../src/validation/event-schema.js';
+import { findStoredEvent } from '../../src/query/event-query-repository.js';
+import { PgQueryDatabase } from '../../src/query/sql-database.js';
 import type { SafeLogger } from '../../src/observability/safe-logger.js';
 import { connectConfirm, integrationEnabled, producerUrl, waitFor } from './broker-helpers.js';
 import { appPool, queryable, uuid } from './helpers.js';
@@ -88,6 +90,7 @@ describe.skipIf(!integrationEnabled)('vertical slice and mandatory invalid matri
         logs.push(JSON.stringify(log));
       },
       outage: () => undefined,
+      query: () => undefined,
     };
     processor = new MessageProcessor({
       classify: (input) =>
@@ -362,4 +365,50 @@ describe.skipIf(!integrationEnabled)('vertical slice and mandatory invalid matri
     );
     expect(after.rows[0]?.count).toBe(before.rows[0]?.count);
   });
+
+  it('stores and queries a failed LOGIN without the UNRESOLVED identifier and a LOGOUT', async () => {
+    const failedLogin = event({
+      eventId: uuid(),
+      category: 'AUTHENTICATION',
+      action: 'LOGIN',
+      outcome: 'FAILURE',
+      entity: null,
+      change: null,
+      actor: { type: 'UNRESOLVED', identifier: 'typed-password' },
+      metadata: {},
+    });
+    const logout = event({
+      eventId: uuid(),
+      category: 'AUTHENTICATION',
+      action: 'LOGOUT',
+      outcome: 'SUCCESS',
+      entity: null,
+      change: null,
+      actor: { type: 'USER', id: 'user-1', identifier: 'synthetic.operator' },
+      metadata: {},
+    });
+    await publish(bodyOf(failedLogin));
+    await publish(bodyOf(logout));
+
+    const repository = new PgQueryDatabase(app);
+    for (const value of [failedLogin, logout]) {
+      await waitFor(async () => {
+        const stored = await findStoredEvent(repository, value['eventId'] as string);
+        return stored === undefined ? undefined : true;
+      });
+    }
+
+    const login = await findStoredEvent(repository, failedLogin['eventId'] as string);
+    const loginEvent = login?.event as { actor?: Record<string, unknown> };
+    expect(login?.redactedPaths).toContain('/actor/identifier');
+    expect(loginEvent.actor?.identifier).toBeUndefined();
+    expect(JSON.stringify(login)).not.toContain('typed-password');
+
+    const logoutStored = await findStoredEvent(repository, logout['eventId'] as string);
+    expect(logoutStored?.event).toMatchObject({
+      category: 'AUTHENTICATION',
+      action: 'LOGOUT',
+      outcome: 'SUCCESS',
+    });
+  }, 20_000);
 });

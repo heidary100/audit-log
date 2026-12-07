@@ -1,0 +1,2 @@
+export const OIDC_TOKEN_VERIFIER = Symbol('OIDC_TOKEN_VERIFIER');
+export const OIDC_JWKS_CLIENT = Symbol('OIDC_JWKS_CLIENT');

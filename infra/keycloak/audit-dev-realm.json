@@ -1,0 +1,95 @@
+{
+  "realm": "audit-dev",
+  "displayName": "Audit Service — development-only realm (synthetic users)",
+  "displayNameHtml": "<strong>Development-only</strong> Audit Service realm. Never use in production.",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "roles": {
+    "realm": [
+      {
+        "name": "audit.read",
+        "description": "Development placeholder audit-read role (O7 production naming is open)."
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "audit-service",
+      "name": "Audit Service Query API (development only)",
+      "description": "Development-only public client with direct password grants for synthetic test users.",
+      "enabled": true,
+      "publicClient": true,
+      "bearerOnly": false,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect",
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": ["profile", "roles", "basic", "web-origins", "acr"],
+      "optionalClientScopes": ["address", "phone", "offline_access"],
+      "protocolMappers": [
+        {
+          "name": "audit-service-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "audit-service",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "audit-reader",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Synthetic",
+      "lastName": "Audit Reader",
+      "email": "audit-reader@example.invalid",
+      "attributes": {
+        "developmentOnly": ["true"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "audit-reader-dev-password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["audit.read"]
+    },
+    {
+      "username": "audit-no-role",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Synthetic",
+      "lastName": "No Role",
+      "email": "audit-no-role@example.invalid",
+      "attributes": {
+        "developmentOnly": ["true"]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "audit-no-role-dev-password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": []
+    }
+  ]
+}

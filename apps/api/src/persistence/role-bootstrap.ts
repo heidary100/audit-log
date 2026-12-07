@@ -1,4 +1,5 @@
 import type { NodeEnv } from '../config/env.validation.js';
+import { deriveTransactionTimeoutSetting } from '../config/transaction-timeout.js';
 import type { Queryable } from './queryable.js';
 
 export const MIGRATION_ROLE = 'audit_migrator';
@@ -14,6 +15,12 @@ export interface RoleBootstrapConfig {
   readonly grantCreatedb: boolean;
   readonly migrationRole: RoleCredential;
   readonly applicationRole: RoleCredential;
+  /**
+   * Maximum ingestion transaction duration. When supplied, the idempotent
+   * `ALTER ROLE audit_app SET transaction_timeout` setting is applied so both
+   * the API and ingestion-consumer pools inherit the same bound.
+   */
+  readonly transactionTimeoutMs?: number;
 }
 
 export interface RoleBootstrapResult {
@@ -150,6 +157,12 @@ export async function runRoleBootstrap(
   await executeFormatted(db, 'REVOKE CREATE ON SCHEMA public FROM %I', [
     config.applicationRole.username,
   ]);
+  if (config.transactionTimeoutMs !== undefined) {
+    await executeFormatted(db, 'ALTER ROLE %I SET transaction_timeout = %L', [
+      config.applicationRole.username,
+      deriveTransactionTimeoutSetting(config.transactionTimeoutMs),
+    ]);
+  }
   await grantDatabaseAccess(db, config.migrationRole.username, true);
   await grantDatabaseAccess(db, config.applicationRole.username, false);
 

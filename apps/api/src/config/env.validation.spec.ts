@@ -1,11 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { Buffer } from 'node:buffer';
 import { describe, expect, it } from 'vitest';
 import {
+  assertM2ProductionGuards,
   RUNTIME_OPERATOR_ONLY_KEYS,
   validateEnv,
   type AppEnv,
 } from './env.validation.js';
+import {
+  assertExplicitProductionSettings,
+  PRODUCTION_SECURITY_NUMERIC_KEYS,
+} from '../auth/oidc-config-guards.js';
 
 const runtimeEnvExample = readFileSync(resolve(process.cwd(), '../../.env.example'), 'utf8');
 const operatorEnvExample = readFileSync(
@@ -20,6 +26,8 @@ function fullConfig(): Record<string, unknown> {
     DATABASE_URL: 'postgresql://audit_app:app_password@127.0.0.1:5433/audit_logs',
     AMQP_CONSUMER_URL: 'amqp://audit-consumer-dev:consumer_password@127.0.0.1:5672',
     RABBITMQ_MAX_MESSAGE_SIZE: '1048576',
+    AUDIT_CURSOR_HMAC_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+    AUDIT_CURSOR_ACTIVE_KEY_ID: 'test-key-1',
   };
 }
 
@@ -33,6 +41,26 @@ function productionConfig(overrides: Record<string, unknown> = {}): Record<strin
   return {
     ...fullConfig(),
     NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://audit_app:app_password@db.ops.internal:5432/audit_logs',
+    AMQP_CONSUMER_URL: 'amqps://audit-consumer-dev:consumer_password@broker.ops.internal:5671',
+    KEYCLOAK_ISSUER_URL: 'https://sso.ops.internal/realms/operations',
+    KEYCLOAK_CLIENT_ID: 'audit-ops-client',
+    KEYCLOAK_AUDIENCE: 'audit-ops-client',
+    KEYCLOAK_AUDIT_READ_ROLE: 'ops.audit',
+    KEYCLOAK_ROLE_SOURCE: 'realm',
+    KEYCLOAK_TOKEN_TYPE: 'Bearer',
+    KEYCLOAK_JWKS_URI: 'https://sso.ops.internal/jwks',
+    KEYCLOAK_HTTP_TIMEOUT_MS: '5000',
+    KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS: '300',
+    KEYCLOAK_CLOCK_TOLERANCE_SECONDS: '10',
+    KEYCLOAK_ALLOWED_ALGORITHMS: 'RS256',
+    AUDIT_CURSOR_TTL_SECONDS: '900',
+    QUERY_RATE_LIMIT_WINDOW_SECONDS: '60',
+    QUERY_RATE_LIMIT_MAX_REQUESTS: '120',
+    QUERY_RATE_LIMIT_MAX_KEYS: '10000',
+    BATCH_STALE_AFTER_SECONDS: '3600',
+    INGEST_VISIBILITY_LAG_SECONDS: '30',
+    INGEST_TRANSACTION_TIMEOUT_MS: '25000',
     RABBITMQ_QUORUM_GROUP_SIZE: '3',
     RABBITMQ_MAX_LENGTH: '1000',
     RABBITMQ_MAX_LENGTH_BYTES: '1048576',
@@ -78,6 +106,26 @@ describe('validateEnv', () => {
       REJECTION_STORE_WRITE_RATE_PER_SECOND: 20,
       REJECTION_STORE_ALERT_RATIO: 0.8,
       REJECTION_STORE_RESEED_INTERVAL_SECONDS: 60,
+      KEYCLOAK_ISSUER_URL: 'http://127.0.0.1:8180/realms/audit-dev',
+      KEYCLOAK_CLIENT_ID: 'audit-service',
+      KEYCLOAK_AUDIENCE: 'audit-service',
+      KEYCLOAK_ROLE_SOURCE: 'realm',
+      KEYCLOAK_AUDIT_READ_ROLE: 'audit.read',
+      KEYCLOAK_TOKEN_TYPE: 'Bearer',
+      KEYCLOAK_JWKS_URI: undefined,
+      KEYCLOAK_HTTP_TIMEOUT_MS: 5000,
+      KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS: 300,
+      KEYCLOAK_CLOCK_TOLERANCE_SECONDS: 10,
+      KEYCLOAK_ALLOWED_ALGORITHMS: ['RS256'],
+      AUDIT_SYNTHETIC_DATA_ONLY: false,
+      AUDIT_CURSOR_TTL_SECONDS: 900,
+      QUERY_RATE_LIMIT_WINDOW_SECONDS: 60,
+      QUERY_RATE_LIMIT_MAX_REQUESTS: 120,
+      QUERY_RATE_LIMIT_MAX_KEYS: 10000,
+      BATCH_STALE_AFTER_SECONDS: 3600,
+      INGEST_VISIBILITY_LAG_SECONDS: 30,
+      INGEST_TRANSACTION_TIMEOUT_MS: 25000,
+      ENABLE_HSTS: false,
       DB_BOOTSTRAP_CREATEDB: false,
     });
   });
@@ -143,9 +191,11 @@ describe('validateEnv', () => {
     );
   });
 
-  it('defaults NODE_ENV to development when unset or empty', () => {
-    expect(validateEnv(without(fullConfig(), 'NODE_ENV'))['NODE_ENV']).toBe('development');
-    expect(validateEnv({ ...fullConfig(), NODE_ENV: '' })['NODE_ENV']).toBe('development');
+  it('requires an explicit NODE_ENV (unset or empty fails closed)', () => {
+    expect(() => validateEnv(without(fullConfig(), 'NODE_ENV'))).toThrow(
+      /NODE_ENV is required/,
+    );
+    expect(() => validateEnv({ ...fullConfig(), NODE_ENV: '' })).toThrow(/NODE_ENV is required/);
   });
 
   it.each(['development', 'test'])('accepts the allowlisted NODE_ENV %s', (nodeEnv) => {
@@ -154,7 +204,7 @@ describe('validateEnv', () => {
 
   it('recognizes production as an allowlisted NODE_ENV but fails closed', () => {
     expect(() => validateEnv(productionConfig())).toThrow(
-      /development broker account audit-consumer-dev is not permitted/,
+      /production audit read authorization is not implemented \(O1 is open\)/,
     );
   });
 
@@ -478,29 +528,187 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('M3 configuration', () => {
+    const previousKey = Buffer.alloc(32, 2).toString('base64');
+
+    it('accepts active plus previous cursor keys and the previous key ID', () => {
+      const env = validateEnv({
+        ...fullConfig(),
+        AUDIT_CURSOR_PREVIOUS_HMAC_KEY: previousKey,
+        AUDIT_CURSOR_PREVIOUS_KEY_ID: 'previous-1',
+      });
+      expect(env.AUDIT_CURSOR_PREVIOUS_KEY_ID).toBe('previous-1');
+      expect(env.AUDIT_CURSOR_PREVIOUS_HMAC_KEY).toBe(previousKey);
+    });
+
+    it('rejects a non-string previous cursor setting', () => {
+      expect(() =>
+        validateEnv({ ...fullConfig(), AUDIT_CURSOR_PREVIOUS_KEY_ID: 42 }),
+      ).toThrow(/AUDIT_CURSOR_PREVIOUS_KEY_ID must be a non-empty string/);
+    });
+
+    it.each([
+      ['missing', undefined],
+      ['short', Buffer.alloc(31).toString('base64')],
+      ['non-canonical', 'A'.repeat(32)],
+    ])('rejects a %s cursor key', (_label, key) => {
+      expect(() =>
+        validateEnv({ ...fullConfig(), AUDIT_CURSOR_HMAC_KEY: key }),
+      ).toThrow(/AUDIT_CURSOR_HMAC_KEY/);
+    });
+
+    it.each(['0', '-1', '1.5', String(86_401)])('rejects cursor TTL %s', (ttl) => {
+      expect(() => validateEnv({ ...fullConfig(), AUDIT_CURSOR_TTL_SECONDS: ttl })).toThrow(
+        /AUDIT_CURSOR_TTL_SECONDS/,
+      );
+    });
+
+    it('accepts a valid HSTS switch and a global development scope', () => {
+      const env = validateEnv({
+        ...fullConfig(),
+        ENABLE_HSTS: 'true',
+        AUDIT_READ_SCOPE: 'global',
+        AUDIT_SYNTHETIC_DATA_ONLY: 'true',
+      });
+      expect(env.ENABLE_HSTS).toBe(true);
+      expect(env.AUDIT_READ_SCOPE).toBe('global');
+    });
+
+    it.each(['producer', 'GLOBAL', 42])('rejects AUDIT_READ_SCOPE %s', (scope) => {
+      expect(() => validateEnv({ ...fullConfig(), AUDIT_READ_SCOPE: scope })).toThrow(
+        /AUDIT_READ_SCOPE must be one of global/,
+      );
+    });
+
+    it.each(['realm', 'client'])('accepts the role source %s', (source) => {
+      expect(
+        validateEnv({ ...fullConfig(), KEYCLOAK_ROLE_SOURCE: source })['KEYCLOAK_ROLE_SOURCE'],
+      ).toBe(source);
+    });
+
+    it('rejects an unknown role source and token type', () => {
+      expect(() =>
+        validateEnv({ ...fullConfig(), KEYCLOAK_ROLE_SOURCE: 'other' }),
+      ).toThrow(/KEYCLOAK_ROLE_SOURCE must be one of realm, client/);
+      expect(() => validateEnv({ ...fullConfig(), KEYCLOAK_TOKEN_TYPE: 'ID' })).toThrow(
+        /KEYCLOAK_TOKEN_TYPE must be one of Bearer/,
+      );
+    });
+
+    it('requires production OIDC string/enum/algorithm values', () => {
+      expect(() => validateEnv(without(productionConfig(), 'KEYCLOAK_CLIENT_ID'))).toThrow(
+        /KEYCLOAK_CLIENT_ID is required in production/,
+      );
+      expect(() => validateEnv(without(productionConfig(), 'KEYCLOAK_ROLE_SOURCE'))).toThrow(
+        /KEYCLOAK_ROLE_SOURCE is required in production/,
+      );
+      expect(() => validateEnv(without(productionConfig(), 'KEYCLOAK_ALLOWED_ALGORITHMS'))).toThrow(
+        /KEYCLOAK_ALLOWED_ALGORITHMS is required in production/,
+      );
+    });
+
+    it('rejects malformed and non-HTTP issuer URLs', () => {
+      expect(() =>
+        validateEnv({ ...fullConfig(), KEYCLOAK_ISSUER_URL: 'not a url' }),
+      ).toThrow(/KEYCLOAK_ISSUER_URL must be a valid URL/);
+      expect(() =>
+        validateEnv({ ...fullConfig(), KEYCLOAK_ISSUER_URL: 'ftp://127.0.0.1/realms/x' }),
+      ).toThrow(/KEYCLOAK_ISSUER_URL must be an HTTP or HTTPS URL/);
+      expect(() =>
+        validateEnv({ ...fullConfig(), KEYCLOAK_ISSUER_URL: 'http://[::1' }),
+      ).toThrow(/KEYCLOAK_ISSUER_URL must be a valid URL/);
+    });
+
+    it('requires HTTPS for the issuer and explicit JWKS outside development/test', () => {
+      expect(() =>
+        validateEnv({ ...productionConfig(), KEYCLOAK_ISSUER_URL: 'http://sso.ops.internal' }),
+      ).toThrow(/KEYCLOAK_ISSUER_URL must use HTTPS/);
+      expect(() =>
+        validateEnv({ ...productionConfig(), KEYCLOAK_JWKS_URI: 'http://sso.ops.internal' }),
+      ).toThrow(/KEYCLOAK_JWKS_URI must use HTTPS/);
+    });
+
+    it('rejects malformed and non-HTTP explicit JWKS URLs', () => {
+      expect(() =>
+        validateEnv({ ...fullConfig(), KEYCLOAK_JWKS_URI: 'not a url' }),
+      ).toThrow(/KEYCLOAK_JWKS_URI must be a valid URL/);
+      expect(() =>
+        validateEnv({ ...fullConfig(), KEYCLOAK_JWKS_URI: 'ftp://127.0.0.1/jwks' }),
+      ).toThrow(/KEYCLOAK_JWKS_URI must be an HTTP or HTTPS URL/);
+    });
+
+    it('rejects empty algorithm entries and dangerous algorithms', () => {
+      expect(() =>
+        validateEnv({ ...fullConfig(), KEYCLOAK_ALLOWED_ALGORITHMS: 'RS256,,ES256' }),
+      ).toThrow(/KEYCLOAK_ALLOWED_ALGORITHMS must be a comma-separated algorithm list/);
+      expect(() =>
+        validateEnv({ ...fullConfig(), KEYCLOAK_ALLOWED_ALGORITHMS: 'RS256,HS256' }),
+      ).toThrow(/contains an unsupported or dangerous algorithm: HS256/);
+      expect(() =>
+        validateEnv({ ...fullConfig(), KEYCLOAK_ALLOWED_ALGORITHMS: 'none' }),
+      ).toThrow(/contains an unsupported or dangerous algorithm: none/);
+    });
+
+    it('rejects a visibility lag that is not strictly greater than the transaction timeout', () => {
+      expect(() =>
+        validateEnv({
+          ...fullConfig(),
+          INGEST_VISIBILITY_LAG_SECONDS: '25',
+          INGEST_TRANSACTION_TIMEOUT_MS: '25000',
+        }),
+      ).toThrow(/strictly greater/);
+    });
+  });
+
   describe('production fail-closed guards', () => {
-    it('rejects a quorum group size below three', () => {
+    it('M3 refuses production before the M2 T1 guard while O1 is open', () => {
+      expect(() => validateEnv(productionConfig())).toThrow(
+        /production audit read authorization is not implemented \(O1 is open\)/,
+      );
+    });
+
+    it('rejects a production quorum group size below three via the M2 guard', () => {
+      const env = validateEnv({
+        ...fullConfig(),
+        RABBITMQ_QUORUM_GROUP_SIZE: '1',
+      });
+      expect(() => assertM2ProductionGuards({ ...env, NODE_ENV: 'production' })).toThrow(
+        /RABBITMQ_QUORUM_GROUP_SIZE must be an odd integer >= 3/,
+      );
+    });
+
+    it('rejects an even production quorum group size via the M2 guard', () => {
+      const env = validateEnv(fullConfig());
       expect(() =>
-        validateEnv(productionConfig({ RABBITMQ_QUORUM_GROUP_SIZE: '1' })),
+        assertM2ProductionGuards({
+          ...env,
+          NODE_ENV: 'production',
+          RABBITMQ_QUORUM_GROUP_SIZE: 4,
+        }),
       ).toThrow(/RABBITMQ_QUORUM_GROUP_SIZE must be an odd integer >= 3/);
     });
 
-    it('rejects an even quorum group size', () => {
+    it('rejects the development CREATEDB bootstrap privilege via the M2 guard', () => {
+      const env = validateEnv(fullConfig());
       expect(() =>
-        validateEnv(productionConfig({ RABBITMQ_QUORUM_GROUP_SIZE: '4' })),
-      ).toThrow(/RABBITMQ_QUORUM_GROUP_SIZE must be an odd integer >= 3/);
-    });
-
-    it('rejects the development CREATEDB bootstrap privilege', () => {
-      expect(() =>
-        validateEnv(productionConfig({ DB_BOOTSTRAP_CREATEDB: 'true' })),
+        assertM2ProductionGuards({
+          ...env,
+          NODE_ENV: 'production',
+          RABBITMQ_QUORUM_GROUP_SIZE: 3,
+          DB_BOOTSTRAP_CREATEDB: true,
+        }),
       ).toThrow(/development CREATEDB bootstrap privilege is refused/);
     });
 
     it('rejects the development broker account because T1 is not implemented', () => {
-      expect(() => validateEnv(productionConfig())).toThrow(
-        /development broker account audit-consumer-dev is not permitted/,
-      );
+      const env = validateEnv(fullConfig());
+      expect(() =>
+        assertM2ProductionGuards({
+          ...env,
+          NODE_ENV: 'production',
+          RABBITMQ_QUORUM_GROUP_SIZE: 3,
+        }),
+      ).toThrow(/development broker account audit-consumer-dev is not permitted/);
     });
 
     it.each([
@@ -513,6 +721,19 @@ describe('validateEnv', () => {
       expect(() => validateEnv(without(productionConfig(), key))).toThrow(
         new RegExp(`${key} is required`),
       );
+    });
+
+    it.each(PRODUCTION_SECURITY_NUMERIC_KEYS)(
+      'requires the M3 security numeric %s explicitly in production',
+      (key) => {
+        expect(() =>
+          assertExplicitProductionSettings(without(productionConfig(), key), 'production'),
+        ).toThrow(new RegExp(`${key} is required in production`));
+      },
+    );
+
+    it('does not require explicit production numerics outside production', () => {
+      expect(() => assertExplicitProductionSettings({}, 'development')).not.toThrow();
     });
   });
 });
