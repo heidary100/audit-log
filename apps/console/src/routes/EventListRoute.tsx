@@ -1,167 +1,302 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ApiError, ForbiddenError } from '../api/errors.js';
-import type { EventPage, StoredEvent } from '../api/types.js';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  BadRequestError,
+  ForbiddenError,
+  RateLimitedError,
+  UnauthorizedError,
+} from '../api/errors.js';
 import { useAuth } from '../auth/AuthContext.js';
+import { FilterPanel } from '../components/layout/FilterPanel.js';
 import { PageHeader } from '../components/layout/PageHeader.js';
+import { AuthFailureState } from '../components/states/AuthFailureState.js';
 import { EmptyState } from '../components/states/EmptyState.js';
 import { ErrorState } from '../components/states/ErrorState.js';
 import { LoadingState } from '../components/states/LoadingState.js';
 import { UnauthorizedState } from '../components/states/UnauthorizedState.js';
-import { Badge, type BadgeVariant } from '../components/ui/Badge.js';
+import { Button } from '../components/ui/Button.js';
+import {
+  DEFAULT_EVENT_QUERY,
+  parseEventQuery,
+  readEventCursor,
+  serializeEventQuery,
+  withEventCursor,
+  type EventFilterName,
+  type EventQueryState,
+} from '../lib/event-query-state.js';
+import { useEventQuery } from '../hooks/useEventQuery.js';
+import { useMediaQuery } from '../hooks/useMediaQuery.js';
+import { ActiveFilters } from '../features/events/ActiveFilters.js';
+import { EventFilterForm } from '../features/events/EventFilterForm.js';
+import { EventTable } from '../features/events/EventTable.js';
+import { RateLimitedState } from '../features/events/RateLimitedState.js';
 
-type ListState =
-  | { status: 'loading' }
-  | { status: 'forbidden' }
-  | { status: 'error'; message: string }
-  | { status: 'ready'; page: EventPage };
-
-const OUTCOME_VARIANTS: Record<string, BadgeVariant> = {
-  SUCCESS: 'success',
-  FAILURE: 'danger',
-  PARTIAL: 'warning',
-};
-
-function outcomeVariant(outcome: string): BadgeVariant {
-  return OUTCOME_VARIANTS[outcome] ?? 'neutral';
-}
-
-function actorLabel(event: StoredEvent): string {
-  const actor = event.event.actor;
-  if (actor === undefined) return '—';
-  return actor.identifier ?? actor.id ?? actor.type;
+function hasActiveFilters(state: EventQueryState): boolean {
+  return Object.values(state.filters).some(
+    (value) => value !== undefined && value !== '',
+  );
 }
 
 /**
- * Scaffold list view. It fetches the newest page (no filters, no cursor
- * controls) purely to exercise the typed client and the loading / empty /
- * error / authorization-denied states. The full explorer with filters and
- * cursor pagination is M4.
+ * Read-only event explorer. URL filters/order/page size and browser-history
+ * cursor pagination are authoritative; the cursor never enters the document
+ * URL and no total/page number is invented.
  */
 export function EventListRoute() {
-  const { client, logout } = useAuth();
-  const [state, setState] = useState<ListState>({ status: 'loading' });
-  const [reloadKey, setReloadKey] = useState(0);
+  const { client, logout, login, isDevelopmentBypass } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isDesktop = useMediaQuery('(min-width: 768px)');
+  const search = searchParams.toString();
+  const parsed = useMemo(
+    () => parseEventQuery(new URLSearchParams(search)),
+    [search],
+  );
+  const queryKey = serializeEventQuery(parsed.state).toString();
+
+  // Equivalent URLs must not hand a fresh state object to the query hook.
+  const stableStateRef = useRef({ queryKey, state: parsed.state });
+  if (stableStateRef.current.queryKey !== queryKey) {
+    stableStateRef.current = { queryKey, state: parsed.state };
+  }
+  const queryState = stableStateRef.current.state;
+
+  // A cursor belongs to exactly one canonical query and to the current
+  // browser-history entry. During Back/Forward React Router can briefly expose
+  // the previous entry's `location.state`, so read the authoritative raw
+  // `history.state.usr` when it exists (MemoryRouter falls back to location).
+  const browserState = window.history.state as { usr?: unknown } | null;
+  const cursorState =
+    browserState !== null && typeof browserState === 'object' && 'usr' in browserState
+      ? browserState.usr
+      : location.state;
+  const cursor = parsed.cursorInUrl
+    ? null
+    : readEventCursor(cursorState, queryKey);
 
   useEffect(() => {
-    const controller = new AbortController();
-    setState({ status: 'loading' });
+    if (!parsed.isValid) {
+      if (parsed.removedParameters.length === 0) return;
+      const next = new URLSearchParams(search);
+      for (const name of parsed.removedParameters) next.delete(name);
+      setSearchParams(next, { replace: true });
+      return;
+    }
+    if (search === queryKey) return;
+    setSearchParams(new URLSearchParams(queryKey), { replace: true });
+  }, [parsed.isValid, parsed.removedParameters, search, queryKey, setSearchParams]);
 
-    client
-      .listEvents({ limit: 50 }, controller.signal)
-      .then((page) => {
-        if (!controller.signal.aborted) setState({ status: 'ready', page });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        if (error instanceof ForbiddenError) {
-          setState({ status: 'forbidden' });
-          return;
-        }
-        setState({
-          status: 'error',
-          message:
-            error instanceof ApiError
-              ? error.message
-              : 'Unexpected error while loading audit events.',
-        });
-      });
+  const applyQuery = useCallback(
+    (state: EventQueryState): void => {
+      const nextQueryKey = serializeEventQuery(state).toString();
+      navigate(
+        { search: nextQueryKey },
+        { state: withEventCursor(location.state, null, nextQueryKey) },
+      );
+    },
+    [location.state, navigate],
+  );
 
-    return () => controller.abort();
-  }, [client, reloadKey]);
+  const removeFilter = (name: EventFilterName): void => {
+    const filters = { ...parsed.state.filters };
+    delete filters[name];
+    applyQuery({ ...parsed.state, filters });
+  };
 
-  const retry = useCallback(() => setReloadKey((key) => key + 1), []);
+  const firstPage = (): void => {
+    navigate(
+      { search: location.search },
+      { state: withEventCursor(location.state, null, queryKey) },
+    );
+  };
+
+  const nextPage = (): void => {
+    // The action is disabled unless the current response has a next cursor.
+    const nextCursor = request.page!.nextCursor!;
+    navigate(
+      { search: location.search },
+      { state: withEventCursor(location.state, nextCursor, queryKey) },
+    );
+  };
+
+  const request = useEventQuery({
+    client,
+    query: queryState,
+    cursor,
+    entryKey: location.key,
+    enabled: parsed.isValid,
+  });
+
+  const hasNext = request.page?.nextCursor !== null && request.page?.nextCursor !== undefined;
+  const activeFilters = hasActiveFilters(parsed.state);
 
   return (
     <section className="mx-auto max-w-6xl">
       <PageHeader
         title="Audit Events"
-        description="Newest stored events. Read-only."
-        badge={
-          <span className="rounded border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground">
-            Scaffold · filters &amp; pagination in M4
-          </span>
-        }
+        description="Read-only audit event explorer. Filters and page size are shareable."
       />
 
-      {state.status === 'loading' ? (
-        <LoadingState label="Loading audit events…" />
+      <FilterPanel isDesktop={isDesktop}>
+        <EventFilterForm
+          key={queryKey}
+          query={parsed.state}
+          onApply={applyQuery}
+          onClear={() => applyQuery(DEFAULT_EVENT_QUERY)}
+        />
+      </FilterPanel>
+
+      <ActiveFilters
+        query={parsed.state}
+        shown={request.page?.items.length ?? 0}
+        hasNext={hasNext}
+        onRemove={removeFilter}
+        onClear={() => applyQuery(DEFAULT_EVENT_QUERY)}
+      />
+
+      {!parsed.isValid ? (
+        <ErrorState
+          title="Invalid audit query"
+          message={parsed.issues[0]!.message}
+        />
       ) : null}
 
-      {state.status === 'forbidden' ? (
-        <UnauthorizedState onRetry={retry} onSignOut={logout} />
+      {parsed.isValid &&
+      (request.status === 'idle' || request.status === 'loading') ? (
+        <div className="space-y-3">
+          <LoadingState label="Loading audit events…" />
+          {request.status === 'loading' ? (
+            <div className="flex justify-center">
+              <Button variant="outline" size="sm" onClick={request.cancel}>
+                Cancel request
+              </Button>
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
-      {state.status === 'error' ? (
+      {parsed.isValid && request.status === 'timeout' ? (
+        <ErrorState
+          title="The audit request timed out"
+          message="The audit API did not answer within 15 seconds. No data was displayed from a stale response."
+          onRetry={request.retry}
+        />
+      ) : null}
+
+      {parsed.isValid && request.status === 'cancelled' ? (
+        <ErrorState
+          title="Audit request cancelled"
+          message="The request was cancelled before the audit API answered."
+          onRetry={request.retry}
+        />
+      ) : null}
+
+      {parsed.isValid &&
+      request.status === 'error' &&
+      request.error instanceof ForbiddenError ? (
+        <UnauthorizedState onRetry={request.retry} onSignOut={logout} />
+      ) : null}
+
+      {parsed.isValid &&
+      request.status === 'error' &&
+      request.error instanceof UnauthorizedError ? (
+        <AuthFailureState
+          isDevelopmentBypass={isDevelopmentBypass}
+          onSignIn={login}
+          onSignOut={logout}
+        />
+      ) : null}
+
+      {parsed.isValid &&
+      request.status === 'error' &&
+      request.error instanceof RateLimitedError ? (
+        <RateLimitedState error={request.error} onRetry={request.retry} />
+      ) : null}
+
+      {parsed.isValid &&
+      request.status === 'error' &&
+      request.error instanceof BadRequestError ? (
+        <ErrorState
+          title="The audit query was rejected"
+          message={`${request.error.message} Restart from the first page to continue.`}
+          onRetry={firstPage}
+        />
+      ) : null}
+
+      {parsed.isValid &&
+      request.status === 'error' &&
+      request.error !== null &&
+      !(request.error instanceof ForbiddenError) &&
+      !(request.error instanceof UnauthorizedError) &&
+      !(request.error instanceof RateLimitedError) &&
+      !(request.error instanceof BadRequestError) ? (
         <ErrorState
           title="Could not load audit events"
-          message={state.message}
-          onRetry={retry}
+          message={request.error.message}
+          onRetry={request.retry}
         />
       ) : null}
 
-      {state.status === 'ready' && state.page.items.length === 0 ? (
-        <EmptyState
-          title="No audit events yet"
-          description="Once producers publish events and ingestion stores them, they will appear here."
+      {parsed.isValid &&
+      request.status === 'error' &&
+      request.error === null ? (
+        <ErrorState
+          title="Could not load audit events"
+          message="Unexpected error while loading audit events."
+          onRetry={request.retry}
         />
       ) : null}
 
-      {state.status === 'ready' && state.page.items.length > 0 ? (
-        <EventTable items={state.page.items} />
+      {parsed.isValid &&
+      request.status === 'empty' &&
+      request.page !== null ? (
+        activeFilters ? (
+          <EmptyState
+            title="No events matched"
+            description="No stored events match the active filters."
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => applyQuery(DEFAULT_EVENT_QUERY)}
+              >
+                Clear filters
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            title="No audit events yet"
+            description="Once producers publish events and ingestion stores them, they will appear here."
+          />
+        )
+      ) : null}
+
+      {parsed.isValid &&
+      request.status === 'success' &&
+      request.page !== null &&
+      request.page.items.length > 0 ? (
+        <>
+          <EventTable items={request.page.items} />
+          <nav
+            aria-label="Audit event pagination"
+            className="mt-3 flex flex-wrap items-center justify-end gap-2"
+          >
+            <Button variant="outline" size="sm" onClick={firstPage}>
+              First page
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={nextPage}
+              disabled={!hasNext}
+            >
+              Next page
+            </Button>
+          </nav>
+        </>
       ) : null}
     </section>
-  );
-}
-
-function EventTable({ items }: { items: StoredEvent[] }) {
-  return (
-    <div className="overflow-x-auto rounded-lg border border-border bg-card">
-      <table className="w-full border-collapse text-left text-sm">
-        <caption className="sr-only">
-          Most recent stored audit events. Selecting an event opens its detail.
-        </caption>
-        <thead>
-          <tr className="border-b border-border text-[11px] uppercase tracking-wide text-muted-foreground">
-            <th scope="col" className="px-3 py-2 font-medium">Occurred</th>
-            <th scope="col" className="px-3 py-2 font-medium">Category</th>
-            <th scope="col" className="px-3 py-2 font-medium">Action</th>
-            <th scope="col" className="px-3 py-2 font-medium">Outcome</th>
-            <th scope="col" className="px-3 py-2 font-medium">Actor</th>
-            <th scope="col" className="px-3 py-2 font-medium">Event ID</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((stored) => (
-            <tr
-              key={stored.event.eventId}
-              className="border-b border-border/60 last:border-b-0 hover:bg-muted/50"
-            >
-              <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted-foreground">
-                {stored.event.occurredAt}
-              </td>
-              <td className="px-3 py-2">{stored.event.category}</td>
-              <td className="px-3 py-2">{stored.event.action}</td>
-              <td className="px-3 py-2">
-                <Badge variant={outcomeVariant(stored.event.outcome)}>
-                  {stored.event.outcome}
-                </Badge>
-              </td>
-              <td className="max-w-[12rem] truncate px-3 py-2 text-muted-foreground">
-                {actorLabel(stored)}
-              </td>
-              <td className="px-3 py-2">
-                <Link
-                  to={`/events/${stored.event.eventId}`}
-                  className="font-mono text-xs text-primary underline-offset-2 hover:underline"
-                >
-                  {stored.event.eventId}
-                </Link>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }

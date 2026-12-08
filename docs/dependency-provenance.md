@@ -1,4 +1,4 @@
-# M2 dependency provenance (verified 2026-12-07)
+# Dependency provenance (M2–M4; verified 2026-12-08)
 
 Exact versions are pinned in `apps/api/package.json`; the lockfile records the
 resolved integrity. This record covers the security-critical M2 additions.
@@ -40,3 +40,26 @@ deprecated empty stub (see below). No package is unmaintained or abandoned.
 - License texts are present in each package under `node_modules`. The
   short-form notice is `apps/api/THIRD_PARTY_NOTICES.md`.
 - `pnpm install --frozen-lockfile` verifies the lockfile integrity on install.
+
+## M4 console test-only additions (verified 2026-12-08)
+
+These packages are development/test dependencies of `apps/console`; none is a
+runtime dependency, `src` import, or part of the console bundle. Exact
+versions are pinned in `apps/console/package.json`.
+
+| Package | Version | License | Registry integrity (sha512) | Provenance / caveat |
+|---|---|---|---|---|
+| `@playwright/test` | 1.65.2 | Apache-2.0 | `YCNiTHPXCL7V3SOXfjAW27WcmwhqtInvsSbz8by1nRKZ7n6/GGgZfXtEx2ALLs+yUpiMptPFCT9V4HskTVw8Tg==` | Playwright browser binaries are downloaded separately; see caveat below |
+| `@axe-core/playwright` | 4.14.1 | MPL-2.0 | `cSN1ijrWLnlOof22sPN4RtWGSoPpt7GzOVyOKomyhnPsy1fPNoRdBiJAUziuCRs8KoK50kKufiMUFt7itAuwOg==` | Accessibility scans are E2E-only; no runtime dependency |
+| `@vitest/coverage-v8` | 5.1.2 | MIT | `VG0JLv0T4kr1fR6QAfe8PTou+Frc4t0u4j+oKgDH3djJpFawzBfGyX14/z56NXoCTNem3OEphzCJhc4DkE62xQ==` | V8 coverage provider; backend and console gates remain 100% (D-M4-01) |
+| `@testing-library/react` | 16.3.3 | MIT | see `pnpm-lock.yaml` | Component tests only |
+| `jsdom` | 31.0.1 | MIT | see `pnpm-lock.yaml` | Component-test DOM only |
+
+**Chromium binary provenance caveat.** The official Playwright CDN returned
+HTTP 403 during setup, so the pinned Chromium binary was installed from the
+npmmirror mirror. E2E evidence records this as a supply-chain caveat; the
+browser is used only for local isolated-stack tests and is not shipped.
+
+CREDITS/NOTICE files for the console test-only dependencies are not bundled
+because the dependencies are not part of the production artifact. `pnpm
+install --frozen-lockfile` verifies lockfile integrity.

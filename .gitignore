@@ -39,5 +39,12 @@ Thumbs.db
 tmp/
 temp/
 
+# Playwright browser-E2E output and temporary fixture data (never committed)
+apps/console/test-results/
+apps/console/playwright-report/
+apps/console/blob-report/
+apps/console/.playwright/
+apps/console/e2e/.tmp/
+
 # Prisma generated client (regenerate with `pnpm -C apps/api prisma:generate`)
 apps/api/src/generated/

@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../../auth/AuthContext.js';
+import type { AuthController } from '../../auth/AuthController.js';
 import { ThemeProvider } from '../../theme/ThemeContext.js';
 import { AppShell } from './AppShell.js';
 
@@ -31,7 +32,14 @@ describe('AppShell', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /batches/i })).toBeInTheDocument();
     expect(screen.getByText('Route content')).toBeInTheDocument();
-    expect(screen.getByRole('main')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
+    expect(
+      screen.getByRole('link', { name: /audit events/i }),
+    ).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('Read-only audit console')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /create|edit|delete|write/i }),
+    ).toBeNull();
   });
 
   it('provides a theme toggle, a sign-out control and a skip link', () => {
@@ -48,8 +56,51 @@ describe('AppShell', () => {
     ).toHaveAttribute('href', '#main-content');
   });
 
-  it('labels the development authentication bypass', () => {
+  it('keeps the development authentication bypass label in the layout at all widths', () => {
     renderShell();
-    expect(screen.getByText('Dev auth disabled')).toBeInTheDocument();
+    const label = screen.getByText('Dev auth disabled');
+    expect(label).toBeInTheDocument();
+    // The label must not be hidden behind a responsive `hidden` class: it is
+    // the always-visible development-auth warning required by the auth spec.
+    expect(label.className).not.toContain('hidden');
+    expect(label.className).toContain('inline-flex');
+  });
+
+  it('omits the bypass and user labels when the snapshot has no user', () => {
+    const snapshot = {
+      status: 'authenticated' as const,
+      user: null,
+      error: null,
+      notice: null,
+      isDevelopmentBypass: false,
+      dataEpoch: 0,
+    };
+    const controller = {
+      subscribe: () => () => undefined,
+      getSnapshot: () => snapshot,
+      getAccessToken: () => 'token',
+      handlePageShow: vi.fn(),
+      handlePopState: vi.fn(),
+      start: vi.fn(),
+      login: vi.fn(),
+      logout: vi.fn(),
+    } as unknown as AuthController;
+
+    render(
+      <ThemeProvider initialTheme="light">
+        <MemoryRouter initialEntries={['/events']}>
+          <AuthProvider controller={controller}>
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route path="events" element={<div>Route content</div>} />
+              </Route>
+            </Routes>
+          </AuthProvider>
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+
+    expect(screen.queryByText('Dev auth disabled')).not.toBeInTheDocument();
+    expect(screen.getByText('Route content')).toBeInTheDocument();
   });
 });

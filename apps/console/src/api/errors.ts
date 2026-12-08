@@ -90,8 +90,30 @@ export class BadRequestError extends ApiError {
   }
 }
 
+/**
+ * Parse an HTTP `Retry-After` delay-seconds value.
+ *
+ * Only a non-negative integer is accepted (RFC 9110 delay-seconds). An absent,
+ * malformed, fractional, negative or unsafe value yields `null` so the shared
+ * rate-limit presentation falls back to manual retry instead of inventing a
+ * countdown. HTTP-date values are deliberately not converted here.
+ */
+export function parseRetryAfterSeconds(value: string | null): number | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  if (!/^(0|[1-9][0-9]*)$/.test(trimmed)) return null;
+  const seconds = Number(trimmed);
+  return Number.isSafeInteger(seconds) ? seconds : null;
+}
+
 export class RateLimitedError extends ApiError {
-  constructor(problem: ProblemDetails | null = null) {
+  /** Parsed `Retry-After` delay in seconds, or null when absent/unusable. */
+  readonly retryAfterSeconds: number | null;
+
+  constructor(
+    problem: ProblemDetails | null = null,
+    retryAfterSeconds: number | null = null,
+  ) {
     super({
       kind: 'rate-limited',
       message: problem?.detail ?? 'Too many requests. Please try again shortly.',
@@ -99,6 +121,7 @@ export class RateLimitedError extends ApiError {
       problem,
     });
     this.name = 'RateLimitedError';
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 

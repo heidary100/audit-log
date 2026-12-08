@@ -17,6 +17,7 @@ function createMatchMedia(query: string): MediaQueryList {
 
 beforeEach(() => {
   window.localStorage.clear();
+  window.sessionStorage.clear();
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,

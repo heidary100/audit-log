@@ -25,7 +25,7 @@ export function Header() {
       <div className="flex items-center gap-2">
         {isDevelopmentBypass ? (
           <span
-            className="hidden items-center rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning sm:inline-flex"
+            className="inline-flex max-w-[7.5rem] items-center truncate rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning sm:max-w-none"
             title="Development mode: Keycloak authentication is disabled. Not for production use."
           >
             Dev auth disabled

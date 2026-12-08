@@ -1,14 +1,16 @@
-import { getApiBaseUrl } from '../lib/config.js';
+import { getApiBaseUrl, resolveApiBaseUrl } from '../lib/config.js';
 import {
   ApiError,
   BadRequestError,
   ForbiddenError,
   NetworkError,
   NotFoundError,
+  parseRetryAfterSeconds,
   RateLimitedError,
   UnauthorizedError,
   type ProblemDetails,
 } from './errors.js';
+import { serializeListEventsQuery } from './query.js';
 import type {
   BatchResult,
   EventPage,
@@ -19,25 +21,28 @@ import type {
 export type TokenProvider = () => string | null | Promise<string | null>;
 
 export interface ApiClientOptions {
-  /** Base URL of the API. Defaults to VITE_API_BASE_URL / 127.0.0.1:3100. */
+  /**
+   * Base URL of the API. Defaults to VITE_API_BASE_URL (empty = same-origin).
+   * An explicit value is still validated against the console origin.
+   */
   baseUrl?: string;
   /** Returns the current bearer token, or null when signed out. */
   getToken?: TokenProvider;
-  /** Called when a request returns 401, so the auth layer can trigger login. */
-  onUnauthorized?: (error: UnauthorizedError) => void;
+  /**
+   * Called on 401. Return `true` when the caller refreshed/validated the
+   * session and the request should be retried exactly once; return `false`
+   * (or throw) to surface the 401 without a retry.
+   */
+  onUnauthorized?: (
+    error: UnauthorizedError,
+  ) => boolean | Promise<boolean>;
+  /**
+   * Called when a 401 persists after the single retry. The auth layer starts
+   * sign-in; the client never retries again.
+   */
+  onAuthenticationFailure?: (error: UnauthorizedError) => void;
   /** Injectable fetch, primarily for tests. */
   fetchFn?: typeof fetch;
-}
-
-function buildQuery(params: Record<string, unknown> | undefined): string {
-  if (!params) return '';
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === null || value === '') continue;
-    search.set(key, String(value));
-  }
-  const query = search.toString();
-  return query.length > 0 ? `?${query}` : '';
 }
 
 async function readProblem(response: Response): Promise<ProblemDetails | null> {
@@ -66,19 +71,35 @@ async function readProblem(response: Response): Promise<ProblemDetails | null> {
  * - Parses RFC 9457 problem details for a user-facing message.
  */
 export class ApiClient {
-  private readonly baseUrl: string;
+  private readonly resolveBaseUrl: () => string;
   private readonly getToken: TokenProvider;
-  private readonly onUnauthorized: ((error: UnauthorizedError) => void) | undefined;
+  private readonly onUnauthorized:
+    | ((error: UnauthorizedError) => boolean | Promise<boolean>)
+    | undefined;
+  private readonly onAuthenticationFailure:
+    | ((error: UnauthorizedError) => void)
+    | undefined;
   private readonly fetchFn: typeof fetch;
 
   constructor(options: ApiClientOptions = {}) {
-    this.baseUrl = (options.baseUrl ?? getApiBaseUrl()).replace(/\/+$/, '');
+    const configuredBaseUrl = options.baseUrl;
+    this.resolveBaseUrl =
+      configuredBaseUrl === undefined
+        ? () => getApiBaseUrl()
+        : () => resolveApiBaseUrl(configuredBaseUrl, window.location.origin);
     this.getToken = options.getToken ?? (() => null);
     this.onUnauthorized = options.onUnauthorized;
+    this.onAuthenticationFailure = options.onAuthenticationFailure;
     this.fetchFn = options.fetchFn ?? globalThis.fetch.bind(globalThis);
   }
 
-  private async request<T>(path: string, signal?: AbortSignal): Promise<T> {
+  private async request<T>(
+    path: string,
+    signal?: AbortSignal,
+    retried = false,
+  ): Promise<T> {
+    // Validate the same-origin rule before any request or token is sent.
+    const baseUrl = this.resolveBaseUrl();
     const token = await this.getToken();
     const headers = new Headers({ Accept: 'application/json' });
     if (token !== null && token.length > 0) {
@@ -87,9 +108,13 @@ export class ApiClient {
 
     let response: Response;
     try {
-      const init: RequestInit = { method: 'GET', headers };
+      const init: RequestInit = {
+        method: 'GET',
+        headers,
+        credentials: 'omit',
+      };
       if (signal !== undefined) init.signal = signal;
-      response = await this.fetchFn(`${this.baseUrl}${path}`, init);
+      response = await this.fetchFn(`${baseUrl}${path}`, init);
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         throw error;
@@ -105,7 +130,19 @@ export class ApiClient {
     switch (response.status) {
       case 401: {
         const error = new UnauthorizedError(problem);
-        this.onUnauthorized?.(error);
+        if (retried) {
+          this.onAuthenticationFailure?.(error);
+          throw error;
+        }
+        let retry = false;
+        try {
+          retry = (await this.onUnauthorized?.(error)) === true;
+        } catch {
+          retry = false;
+        }
+        if (retry) {
+          return this.request<T>(path, signal, true);
+        }
         throw error;
       }
       case 403:
@@ -115,7 +152,10 @@ export class ApiClient {
       case 400:
         throw new BadRequestError(problem);
       case 429:
-        throw new RateLimitedError(problem);
+        throw new RateLimitedError(
+          problem,
+          parseRetryAfterSeconds(response.headers.get('retry-after')),
+        );
       default:
         throw new ApiError({
           kind: 'server',
@@ -128,7 +168,7 @@ export class ApiClient {
   }
 
   listEvents(params?: ListEventsParams, signal?: AbortSignal): Promise<EventPage> {
-    const query = buildQuery(params as Record<string, unknown> | undefined);
+    const query = serializeListEventsQuery(params);
     return this.request<EventPage>(`/v1/events${query}`, signal);
   }
 

@@ -1,36 +1,29 @@
 /* eslint-disable react-refresh/only-export-components */
-import Keycloak from 'keycloak-js';
 import {
   createContext,
-  useCallback,
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import { ApiClient } from '../api/client.js';
-import { getApiBaseUrl, getKeycloakSettings, isAuthDisabled } from '../lib/config.js';
+import {
+  AuthController,
+  type AuthNoticeKind,
+  type AuthSnapshot,
+  type AuthStatus,
+  type AuthUser,
+  type KeycloakLike,
+} from './AuthController.js';
+import type { AuthBootstrap } from './bootstrap.js';
+import type { AuthStorage } from './storage.js';
 
-export type AuthStatus =
-  | 'initializing'
-  | 'authenticated'
-  | 'unauthenticated'
-  | 'error';
+export type { AuthNoticeKind, AuthStatus, AuthUser };
 
-export interface AuthUser {
-  subject: string;
-  username: string;
-}
-
-export interface AuthContextValue {
-  status: AuthStatus;
-  user: AuthUser | null;
-  /** True when the development-only Keycloak bypass is active. */
-  isDevelopmentBypass: boolean;
-  error: string | null;
-  /** Typed API client bound to the current token and 401 handler. */
+export interface AuthContextValue extends AuthSnapshot {
+  /** Typed API client bound to the in-memory token and 401 handling. */
   client: ApiClient;
   login: () => void;
   logout: () => void;
@@ -38,143 +31,90 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const DEVELOPMENT_USER: AuthUser = {
-  subject: 'dev-user',
-  username: 'development-user',
-};
-
 export interface AuthProviderProps {
   children: ReactNode;
-  /** Force the development-only bypass (tests and local tooling). */
+  /** Development-only bypass for tests/tooling; ignored in production builds. */
   forceDevelopmentBypass?: boolean;
-  /** Injectable Keycloak factory (tests). */
-  createKeycloak?: () => Keycloak;
-}
-
-function describeKeycloakFailure(error: unknown): string {
-  if (error instanceof Error && error.message.length > 0) {
-    return error.message;
-  }
-  return 'Keycloak initialization failed.';
+  /** Injectable Keycloak factory (fake-Keycloak tests). */
+  createKeycloak?: () => KeycloakLike;
+  /** Pre-computed pre-init bootstrap state (set by `main.tsx`). */
+  bootstrap?: AuthBootstrap;
+  /** Injectable session storage (tests). */
+  storage?: AuthStorage;
+  /** Fully constructed controller (component tests). */
+  controller?: AuthController;
 }
 
 /**
  * Authentication provider.
  *
- * In production mode it initializes keycloak-js (check-sso, PKCE), refreshes
- * the token on expiry and exposes login/logout. When `VITE_AUTH_DISABLED` is
- * `"true"` (or the provider is forced in tests) it runs a development-only
- * bypass with a synthetic user and no bearer token; this is clearly labelled
- * in the UI and never claims to be production authentication.
+ * Owns one {@link AuthController} instance (single-flight across React 19
+ * StrictMode double effects), subscribes the React tree to its sanitized
+ * snapshot and wires bfcache/Back-Forward session revalidation. Tokens live
+ * only in the adapter's memory; the provider never writes them anywhere.
  */
 export function AuthProvider({
   children,
   forceDevelopmentBypass = false,
   createKeycloak,
+  bootstrap,
+  storage,
+  controller,
 }: AuthProviderProps) {
-  const developmentBypass = forceDevelopmentBypass || isAuthDisabled();
-  const keycloakRef = useRef<Keycloak | null>(null);
-  const loginRef = useRef<() => void>(() => {});
-
-  const [status, setStatus] = useState<AuthStatus>(
-    developmentBypass ? 'authenticated' : 'initializing',
+  const [auth] = useState<AuthController>(
+    () =>
+      controller ??
+      new AuthController({
+        forceDevelopmentBypass,
+        ...(createKeycloak !== undefined ? { createKeycloak } : {}),
+        ...(bootstrap !== undefined ? { bootstrap } : {}),
+        ...(storage !== undefined ? { storage } : {}),
+      }),
   );
-  const [user, setUser] = useState<AuthUser | null>(
-    developmentBypass ? DEVELOPMENT_USER : null,
+
+  const snapshot = useSyncExternalStore(
+    auth.subscribe,
+    auth.getSnapshot,
+    auth.getSnapshot,
   );
-  const [error, setError] = useState<string | null>(null);
 
-  const login = useCallback(() => {
-    if (developmentBypass) {
-      setUser(DEVELOPMENT_USER);
-      setStatus('authenticated');
-      return;
-    }
-    void keycloakRef.current?.login();
-  }, [developmentBypass]);
-
-  const logout = useCallback(() => {
-    if (developmentBypass) {
-      setUser(null);
-      setStatus('unauthenticated');
-      return;
-    }
-    void keycloakRef.current?.logout({ redirectUri: window.location.origin });
-  }, [developmentBypass]);
-
-  useEffect(() => {
-    loginRef.current = login;
-  }, [login]);
-
-  const client = useMemo(
+  const [client] = useState(
     () =>
       new ApiClient({
-        baseUrl: getApiBaseUrl(),
-        getToken: () => keycloakRef.current?.token ?? null,
-        onUnauthorized: () => loginRef.current(),
+        getToken: () => auth.getAccessToken(),
+        onUnauthorized: () => auth.handleApiUnauthorized(),
+        onAuthenticationFailure: () => auth.handleApiAuthenticationFailure(),
       }),
-    [],
   );
 
   useEffect(() => {
-    if (developmentBypass) return;
-
-    let cancelled = false;
-    const keycloak = createKeycloak
-      ? createKeycloak()
-      : new Keycloak(getKeycloakSettings());
-    keycloakRef.current = keycloak;
-
-    keycloak.onTokenExpired = () => {
-      void keycloak.updateToken(30).catch(() => {
-        if (!cancelled) loginRef.current();
-      });
+    const onPageShow = (event: PageTransitionEvent): void => {
+      auth.handlePageShow(event.persisted);
     };
-
-    keycloak.onAuthLogout = () => {
-      if (cancelled) return;
-      setUser(null);
-      setStatus('unauthenticated');
+    const onPopState = (): void => {
+      auth.handlePopState();
     };
-
-    keycloak
-      .init({ onLoad: 'check-sso', pkceMethod: 'S256' })
-      .then((authenticated) => {
-        if (cancelled) return;
-        if (authenticated) {
-          const parsed = keycloak.tokenParsed;
-          setUser({
-            subject: keycloak.subject ?? '',
-            username: parsed?.preferred_username ?? keycloak.subject ?? 'unknown',
-          });
-          setStatus('authenticated');
-        } else {
-          setUser(null);
-          setStatus('unauthenticated');
-        }
-      })
-      .catch((initError: unknown) => {
-        if (cancelled) return;
-        setError(describeKeycloakFailure(initError));
-        setStatus('error');
-      });
-
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('popstate', onPopState);
+    auth.start();
     return () => {
-      cancelled = true;
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('popstate', onPopState);
     };
-  }, [developmentBypass, createKeycloak]);
+  }, [auth]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
-      status,
-      user,
-      isDevelopmentBypass: developmentBypass,
-      error,
+      ...snapshot,
       client,
-      login,
-      logout,
+      login: () => {
+        auth.login();
+      },
+      logout: () => {
+        void auth.logout();
+      },
     }),
-    [status, user, developmentBypass, error, client, login, logout],
+    [snapshot, client, auth],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

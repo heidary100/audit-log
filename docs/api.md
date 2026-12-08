@@ -11,7 +11,7 @@ Schema 2020-12 dialect). It references
 and for every filter that corresponds to an event field. Where this
 document and the OpenAPI file disagree, the OpenAPI file is correct.
 
-## 0. Implementation status (M3 development scope, not accepted)
+## 0. Implementation status (M2/M3/M4 development scope; M4 read-side accepted)
 
 `GET /v1/events`, `GET /v1/events/{eventId}` and
 `GET /v1/producers/{producerId}/batches/{batchId}` are implemented for the
@@ -22,8 +22,14 @@ hardening (`Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
 OpenAPI definitions. ETag suppression is scoped to the `/v1` response and does
 not disable ETags for `/health` or `/metrics`. HSTS is emitted only when `ENABLE_HSTS=true` and the
 request is directly TLS (`request.secure`); no trusted-proxy configuration is
-approved, so an upstream TLS-terminating proxy must own HSTS. M3 is **not**
-production-ready and has not been accepted; O1/O2/O7/T5/T9/R-09 remain open.
+approved, so an upstream TLS-terminating proxy must own HSTS. The M3 API is
+accepted for development/synthetic scope
+([acceptance record](reviews/m3-final-acceptance-2026-12-08.md)). The M4
+read-only console consumes these endpoints unchanged and was accepted by the
+owner and ChatGPT for development/synthetic-data scope on 2026-12-08
+([final acceptance record](reviews/m4-final-acceptance-2026-12-08.md)). This is
+**not** production readiness; O1/O2/O7/T5/T9/R-09 remain
+open, R-02/R-03 remain unresolved, and no ADR is approved.
 
 ## 1. Scope
 

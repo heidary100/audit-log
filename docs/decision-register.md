@@ -166,7 +166,7 @@ status, and do not authorize production use.
 
 On 2026-12-08 the repository owner approved D-M4-01 through D-M4-21 for the M4
 development/synthetic-data scope described in the
-[M4 change](../openspec/changes/implement-admin-audit-console/design.md). This
+[M4 change](../openspec/changes/archive/2026-12-08-implement-admin-audit-console/design.md). This
 approval does not approve production authorization, production Keycloak,
 production deployment, HMAC identifier storage, producer-level fault isolation,
 post-commit durability, or any unrelated open decision. All 12 ADRs remain
@@ -175,7 +175,7 @@ unresolved.
 
 | ID | Approved for M4 | Scope and limitation |
 |---|---|---|
-| D-M4-01 | Console coverage: 100% statements/branches/functions/lines on all first-party `src` after configuring full-source inclusion; measure the full-source baseline in task 1.5. | The local pre-M4 78.15/67/75.29/81.65 measurement is imported-only, has no committed report, and is not a full-source baseline; the backend 100% gate is unchanged. |
+| D-M4-01 | Console coverage: 100% statements/branches/functions/lines globally and per first-party production source file under `src` after configuring full-source inclusion; measure the full-source baseline in task 1.5. | The local pre-M4 78.15/67/75.29/81.65 measurement is imported-only, has no committed report, and is not a full-source baseline; the backend 100% gate is unchanged. |
 | D-M4-02 | Use exact-pinned Playwright and axe as dev-only dependencies, plus pinned browser binaries. | Adds a development-only supply-chain surface; no runtime dependency is approved. |
 | D-M4-03 | Timestamp handling uses `America/New_York` for deterministic tests: reject 2026-03-08 02:30 as a nonexistent gap; resolve 2026-11-01 01:30 to the earlier occurrence 05:30Z; send RFC 3339 UTC and display local plus exact UTC. | Test/display semantics only; no canonical timestamp-contract change. |
 | D-M4-04 | Cursor only in `history.state`; Next pushes a new entry, Back restores the preceding cursor, Forward the later one; no independent stack; direct navigation starts at the first page; reload restores the same entry's cursor; cursor sent only as the `/v1/events` API query, never in console document URL/address bar/browser history URL. | Signed cursors give integrity, not confidentiality; browser devtools/proxies may observe the API query. |
@@ -202,6 +202,12 @@ documented `keycloak-js@26.2.5` behavior above and the M4
 development/synthetic-data scope. It does not approve a second OIDC
 transaction-state implementation, tab-scoped adapter storage, production
 transaction-state security, or any production deployment.
+
+**Approval authority.** Where the frozen M4 design text still carries the
+historical phrase "subject to owner approval" (for example at the end of
+D-M4-16 Option A), this decision register is the approval authority. The
+frozen design is a historical artifact and is not rewritten; the approved
+rows above and the explicit D-M4-16 approval govern implementation.
 
 ## 6. Maintenance
 

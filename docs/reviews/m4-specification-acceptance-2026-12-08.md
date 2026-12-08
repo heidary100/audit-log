@@ -9,6 +9,12 @@
   push were **not** authorized at the time of this record. This record is not a
   production-readiness statement.
 - **Decision record:** [`docs/decision-register.md` §5](../decision-register.md#5-m4-specification-decisions-approved-for-m4).
+- **Post-acceptance update (2026-12-08):** M4 was subsequently implemented,
+  accepted by the owner and ChatGPT for development/synthetic-data scope, and
+  archived at
+  `openspec/changes/archive/2026-12-08-implement-admin-audit-console/`; its five
+  capabilities are synchronized in `openspec/specs/`. The status below records
+  the earlier specification-approval state.
 
 ## 1. Owner approval
 
@@ -79,7 +85,12 @@ for validation, not a workaround; its suppression marker is separate from
 
 ## 3. Final specification baseline
 
-The approved OpenSpec change consists of these nine files:
+The approved OpenSpec change consists of these nine files. The paths are the
+pre-archive locations; the change is now at
+`openspec/changes/archive/2026-12-08-implement-admin-audit-console/`.
+`design.md` and `tasks.md` were updated during the authorized implementation
+after specification approval, so their final archived hashes differ from the
+specification-baseline hashes recorded here.
 
 | File | SHA-256 |
 |---|---|
@@ -192,12 +203,14 @@ M4 development residuals:
 - production gateway headers, discovery CORS/same-origin proxying and
   production Keycloak configuration remain operations-owned.
 
-## 7. Status and next steps
+## 7. Status at specification acceptance (historical)
 
-- M4 implementation is **not authorized** by this record.
+- M4 implementation was **not authorized** by this record; it was later
+  authorized, implemented and accepted for development/synthetic-data scope.
 - No staging, commit, push, branch change, archive or main-spec sync was
-  performed.
-- The next authorization step is owner/ChatGPT review of this acceptance record
-  and a separate commit authorization.
-- The M4 change remains active in `openspec/changes/implement-admin-audit-console/`;
-  it is not archived.
+  performed at specification-acceptance time.
+- The subsequent close-out accepted M4, archived the change at
+  `openspec/changes/archive/2026-12-08-implement-admin-audit-console/` and
+  synchronized its five capabilities. See
+  `docs/reviews/m4-final-acceptance-2026-12-08.md`.
+- Commit and push remain unauthorized.

@@ -31,7 +31,6 @@ function getSystemTheme(): Theme {
 }
 
 function getStoredTheme(): Theme | null {
-  if (typeof window === 'undefined') return null;
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
     return stored === 'light' || stored === 'dark' ? stored : null;
@@ -45,10 +44,18 @@ function getInitialTheme(): Theme {
 }
 
 function applyTheme(theme: Theme): void {
-  if (typeof document === 'undefined') return;
   const root = document.documentElement;
   root.classList.toggle('dark', theme === 'dark');
   root.style.colorScheme = theme;
+}
+
+/** Persist only an explicit user choice; a system fallback stays unstored. */
+function persistTheme(theme: Theme): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, theme);
+  } catch {
+    // localStorage may be unavailable (private mode); the theme still applies.
+  }
 }
 
 export interface ThemeProviderProps {
@@ -59,7 +66,9 @@ export interface ThemeProviderProps {
 
 /**
  * Theme provider: resolves the initial theme from localStorage, falling back to
- * the operating-system `prefers-color-scheme`, then persists every change.
+ * the operating-system `prefers-color-scheme`. Only an explicit toggle/set is
+ * persisted, so a first visit that follows the system preference remains
+ * unstored.
  */
 export function ThemeProvider({ children, initialTheme }: ThemeProviderProps) {
   const [theme, setThemeState] = useState<Theme>(
@@ -68,18 +77,18 @@ export function ThemeProvider({ children, initialTheme }: ThemeProviderProps) {
 
   useEffect(() => {
     applyTheme(theme);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, theme);
-    } catch {
-      // localStorage may be unavailable (private mode); theme still applies.
-    }
   }, [theme]);
 
-  const setTheme = useCallback((next: Theme) => setThemeState(next), []);
+  const setTheme = useCallback((next: Theme) => {
+    setThemeState(next);
+    persistTheme(next);
+  }, []);
 
   const toggleTheme = useCallback(() => {
-    setThemeState((current) => (current === 'dark' ? 'light' : 'dark'));
-  }, []);
+    const next: Theme = theme === 'dark' ? 'light' : 'dark';
+    setThemeState(next);
+    persistTheme(next);
+  }, [theme]);
 
   const value = useMemo<ThemeContextValue>(
     () => ({ theme, toggleTheme, setTheme }),

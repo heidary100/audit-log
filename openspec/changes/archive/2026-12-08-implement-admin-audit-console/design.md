@@ -74,9 +74,10 @@ See `proposal.md` for motivation. The accepted M3 baseline is:
 - **Browser/public-client boundary:** the console is a public Keycloak client
   using Authorization Code + PKCE S256, not a confidential client. It owns no
   client secret.
-- **Tokens and login return:** access, refresh and ID tokens stay in memory.
-  They are never written to localStorage, sessionStorage, URLs, logs or
-  telemetry. Transient `kc-callback-*` OIDC/PKCE state may use browser storage
+- **Tokens and login return:** access and refresh tokens stay in memory. The
+  ID token also stays in memory except during the top-level form-POST logout,
+  where it is transiently placed in the request body. Tokens are never written
+  to localStorage, sessionStorage, URLs, logs or telemetry. Transient `kc-callback-*` OIDC/PKCE state may use browser storage
   (localStorage, cookie fallback), contains no tokens and expires within one
   hour. The login return URI carries only the console path; filter values and
   the cursor are never sent to Keycloak or stored in the callback entry. Filter
@@ -266,7 +267,9 @@ synthetic development realm state.
   an Option A-only app startup purge of expired `kc-callback-*` entries may be
   used, explicitly coupled to the adapter key/expiry format. Transaction
   material is never logged, sent to analytics, or mixed with event filters,
-  cursor or pagination values. Access, refresh and ID tokens remain memory-only.
+  cursor or pagination values. Access, refresh and ID tokens remain memory-only,
+  except the ID token is transiently present in the top-level form-POST logout
+  body (never stored, logged or placed in a URL).
 - Sign-in uses the exact absolute pre-registered redirect URI
   `http://127.0.0.1:5174/auth/callback`, passed explicitly to init/login. The
   console preserves only a root-relative internal return path (single leading
@@ -590,8 +593,8 @@ the enum arrays, patterns for
   table semantics.
 - **Coverage:** configure coverage to include all first-party
   `src/**/*.{ts,tsx}`, excluding tests, setup and `*.d.ts`; measure the
-  full-source baseline in task 1.5. The proposed 100% per-file threshold is an
-  owner decision (D-M4-01). The backend 100% gate is unchanged; no backend
+  full-source baseline in task 1.5. The 100% per-file threshold is the
+  owner-approved D-M4-01 gate. The backend 100% gate is unchanged; no backend
   threshold, exclusion or behavior may be weakened.
 - **Determinism:** E2E uses the fixed development producer with unique
   batch/event/trace identifiers and filters; cursor tests assert pages, not
@@ -665,7 +668,7 @@ the owner can approve or change them.
 
 | ID | Decision | Recommendation | Why it matters |
 |---|---|---|---|
-| D-M4-01 | Console coverage threshold and full-source baseline | 100% statements/branches/functions/lines on all first-party `src` after configuring full-source include; measure in task 1.5 | The local pre-M4 78.15/67/75.29/81.65 measurement (no committed report) is imported-only (19 files), not a full-source baseline; backend parity is 100% |
+| D-M4-01 | Console coverage threshold and full-source baseline | 100% statements/branches/functions/lines globally and per first-party production source file under `src` after configuring full-source include; measure in task 1.5 | The local pre-M4 78.15/67/75.29/81.65 measurement (no committed report) is imported-only (19 files), not a full-source baseline; backend parity is 100% |
 | D-M4-02 | Browser E2E tooling and dependency approval | Exact-pinned Playwright + axe, dev-only, plus browser binaries | Required for browser/E2E/accessibility checks; adds supply-chain surface |
 | D-M4-03 | Timestamp input/display and DST | Use `America/New_York` for deterministic tests: 2026-03-08 02:30 is a nonexistent gap (reject), 2026-11-01 01:30 is ambiguous and resolves to the earlier occurrence 05:30Z; send RFC 3339 UTC, display local plus exact UTC | Makes DST behavior reproducible in Vitest/Playwright |
 | D-M4-04 | Cursor/history navigation | Cursor only in `history.state`; Next pushes a new entry, Back restores the preceding cursor, Forward the later one; no independent stack; direct navigation starts first page; reload restores the same entry's cursor; cursor sent only as `/v1/events` API query, never in console document URL/address bar/browser history URL | Signed cursors give integrity, not confidentiality; browser devtools/proxies may observe the API query |

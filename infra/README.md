@@ -20,11 +20,12 @@ All ports bind to **loopback only** (`127.0.0.1`).
 ## Development-only Keycloak (O7/C-13)
 
 `infra/keycloak/audit-dev-realm.json` is a checked-in **development-only**
-realm fixture: realm `audit-dev`, public client `audit-service` with an
-audience mapper, realm role `audit.read`, and synthetic users
-`audit-reader` (role) and `audit-no-role` (no role). Passwords are clearly fake
-and must never be reused. The service is imported on start (`--import-realm`)
-and is reachable only on `127.0.0.1:8180`:
+realm fixture: realm `audit-dev`, public API client `audit-service` with an
+audience mapper, public browser client `audit-console`, realm role
+`audit.read`, and synthetic users `audit-reader` (role) and `audit-no-role`
+(no role). Passwords are clearly fake and must never be reused. The service is
+imported on start (`--import-realm`) and is reachable only on
+`127.0.0.1:8180`:
 
 ```bash
 docker compose -f infra/docker-compose.yml up -d keycloak
@@ -34,8 +35,65 @@ curl -sS -X POST http://127.0.0.1:8180/realms/audit-dev/protocol/openid-connect/
   --data 'grant_type=password&client_id=audit-service&username=audit-reader&password=audit-reader-dev-password'
 ```
 
-The development realm is not an O7 decision and must never be used in
-production. The bootstrap administrator comes from the operator environment
+### Browser console client (`audit-console`)
+
+The realm also defines the development-only public browser client
+`audit-console` for the console at **`http://127.0.0.1:5174`** (`localhost` is
+not registered):
+
+| Setting | Exact development value |
+|---|---|
+| Flow | Authorization Code with PKCE `S256`; no client secret |
+| Public client | `publicClient: true`, `bearerOnly: false` |
+| Implicit / direct grants / service account | all disabled |
+| Valid redirect URIs | `http://127.0.0.1:5174/auth/callback`, `http://127.0.0.1:5174/silent-check-sso.html` |
+| Web origin | `http://127.0.0.1:5174` |
+| Post-logout redirect | `http://127.0.0.1:5174/` (separate post-logout list, no wildcard) |
+| Default scopes | `profile`, `roles`, `basic`, `web-origins`, `acr`; no `offline_access` |
+| Audience | `audit-service` access-token audience mapper |
+
+The `audit-service` client and synthetic users are unchanged. Keycloak's
+`--import-realm` only imports a realm that does not exist, so apply the client
+idempotently to the running development realm:
+
+```bash
+# from the repository root; create if absent, update if present, then verify
+node infra/keycloak/apply-audit-console-client.mjs
+```
+
+The script reads the single client definition from the realm fixture (no
+duplicate copy), uses `docker exec audit-keycloak /opt/keycloak/bin/kcadm.sh`,
+preserves protocol-mapper ids across updates, and never prints credentials.
+Re-running it is a no-op apart from the idempotent update. It never deletes
+data or volumes.
+
+A fresh import can be checked without restarting the running container, without
+publishing a port and without creating a volume (the container filesystem is
+discarded):
+
+```bash
+docker run --rm --network none \
+  -v "$PWD/infra/keycloak/audit-dev-realm.json:/tmp/realm.json:ro" \
+  --entrypoint /bin/bash \
+  quay.io/keycloak/keycloak:26.4.7@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007 \
+  -lc '/opt/keycloak/bin/kc.sh import --file /tmp/realm.json'
+```
+
+Discovery and token endpoints are CORS-readable for the registered console
+origin (development only):
+
+```bash
+curl -sS -D - -o /dev/null -H 'Origin: http://127.0.0.1:5174' \
+  http://127.0.0.1:8180/realms/audit-dev/.well-known/openid-configuration \
+  | grep -i access-control
+```
+
+The console uses same-origin `/v1` and `/health` paths in development; the Vite
+dev server proxies them to `127.0.0.1:3100`. Do not add backend CORS for the
+console. The development realm/client/role values are development fixtures
+only and are not an O7 decision.
+
+The bootstrap administrator comes from the operator environment
 (`KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME` / `KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD`),
 not the runtime schema.
 
@@ -196,6 +254,13 @@ pnpm -C apps/api test:integration
 ## Notes
 
 - The compose file defines no `host` networking and no privileged containers.
-- The API application (port 3100) runs on the host, not in this file.
+- The API application (port 3100) and the Vite console dev server
+  (`127.0.0.1:5174`) run on the host, not in this file. The console reaches the
+  API only through same-origin `/v1` and `/health` proxies; there is no
+  backend CORS.
+- The standard console build sets `VITE_BUILD_TARGET=production`; a build
+  without that target fails closed. Production configuration rejects the
+  development realm/client, placeholders, loopback/non-HTTPS Keycloak URLs and
+  the bypass flag.
 - Infra-dependent tests (compose up, DB-backed Prisma smoke test) are
   **local-only**; CI runs no Docker.

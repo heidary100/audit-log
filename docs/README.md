@@ -5,11 +5,15 @@ documentation baseline is **Proposed**. The **M1 foundation is implemented
 and was accepted by the repository owner on 2026-12-06**
 ([acceptance record](reviews/m1-foundation-acceptance-2026-12-06.md)); **M2
 ingestion is implemented and was accepted for development/synthetic scope on
-2026-12-07**. **M3 query/authentication implementation is in progress and is
-not accepted**; the event and batch query endpoints work for the
-development/synthetic scope only. Acceptance is not production-readiness
-approval and approves no ADR. The full console is not implemented. All ADRs
-remain Proposed.
+2026-12-07**; **M3 query/authentication is accepted for development/synthetic
+scope** ([acceptance record](reviews/m3-final-acceptance-2026-12-08.md)); the
+**M4 read-only console is implemented and was accepted by the owner and
+ChatGPT for development/synthetic-data scope on 2026-12-08**
+([final acceptance record](reviews/m4-final-acceptance-2026-12-08.md)); the M4
+OpenSpec change is archived and its five capabilities are synchronized into
+`openspec/specs/`. The event/batch query endpoints and console work only
+against the isolated development stack. Acceptance is not production-readiness approval and
+approves no ADR. All ADRs remain Proposed.
 
 ## Start here
 
@@ -91,6 +95,7 @@ Other documents summarize and link to it.
 | [reviews/phase-1.5-resolution.md](reviews/phase-1.5-resolution.md) | Phase 1.5 findings (F-*nn*), decisions (D-*nn*), validation evidence | Historical record |
 | [reviews/documentation-review-2026-12-06.md](reviews/documentation-review-2026-12-06.md) | Findings R-*nn*, documentation changes, external verification | Review record |
 | [reviews/m1-foundation-acceptance-2026-12-06.md](reviews/m1-foundation-acceptance-2026-12-06.md) | M1 acceptance: scope, independent reviews, verification, production blockers | Historical record |
+| [reviews/m4-final-acceptance-2026-12-08.md](reviews/m4-final-acceptance-2026-12-08.md) | M4 acceptance: scope, coverage, real expiry evidence, reviews, archive/sync, production blockers | Historical record |
 
 ## Maintenance rules
 

@@ -2,9 +2,9 @@
 
 > **Document status:** Proposed — authoritative for repository conventions,
 > the local environment plan, the toolchain baseline, the testing strategy
-> and the phase map. Last revised 2026-12-07 (M3 specification: cursor
-> signing/key handling, explicit-mode and production safeguards, M3 phase
-> exception). Applies from the documentation phase onward.
+> and the phase map. Last revised 2026-12-08 (M4 phase 2: development-only
+> browser client, same-origin console API, build-target guard and development
+> header policy). Applies from the documentation phase onward.
 
 ## 1. Repository conventions
 
@@ -84,6 +84,155 @@ Rules:
   provisioning configuration must default to an odd multi-node group size
   (3) and permit `1` only when an explicit local-development override is set.
 
+### 2.2 Console development environment (M4)
+
+The read-only console runs on the **canonical development origin
+`http://127.0.0.1:5174`**. The development realm registers only that host:
+`localhost` is **not** a valid redirect URI or web origin, so open the console
+at `http://127.0.0.1:5174/`.
+
+**Development-only browser client.** `infra/keycloak/audit-dev-realm.json`
+contains the public client `audit-console`:
+
+- public client, `bearerOnly: false`, no client secret;
+- Authorization Code flow enabled; implicit flow, direct access grants and
+  service accounts disabled; PKCE `S256`;
+- exact valid redirect URIs
+  `http://127.0.0.1:5174/auth/callback` and
+  `http://127.0.0.1:5174/silent-check-sso.html`;
+- exact web origin `http://127.0.0.1:5174`;
+- exact post-logout redirect `http://127.0.0.1:5174/` in Keycloak's separate
+  post-logout redirect list (no wildcard);
+- default scopes `profile`, `roles`, `basic`, `web-origins`, `acr`; no
+  `offline_access`;
+- an `audit-service` audience mapper on the access token.
+
+The existing `audit-service` client and synthetic users (`audit-reader`,
+`audit-no-role`) are unchanged. All realm/client/role values remain
+development placeholders; production OIDC remains operations-owned (O7).
+
+`--import-realm` only imports a realm that does not exist. Apply the client
+idempotently to the running development realm (create when absent, update when
+present, preserving protocol-mapper ids) with:
+
+```bash
+# from the repository root; uses docker exec audit-keycloak kcadm.sh
+node infra/keycloak/apply-audit-console-client.mjs
+```
+
+The script verifies the running representation and fails on drift. It never
+prints credentials, deletes data or touches volumes. A fresh realm can be
+verified offline without starting a server or publishing a port (the container
+filesystem is discarded; no volume is created):
+
+```bash
+docker run --rm --network none \
+  -v "$PWD/infra/keycloak/audit-dev-realm.json:/tmp/realm.json:ro" \
+  --entrypoint /bin/bash \
+  quay.io/keycloak/keycloak:26.4.7@sha256:9409c59bdfb65dbffa20b11e6f18b8abb9281d480c7ca402f51ed3d5977e6007 \
+  -lc '/opt/keycloak/bin/kc.sh import --file /tmp/realm.json'
+```
+
+**Same-origin API.** `apps/console/.env.example` leaves
+`VITE_API_BASE_URL` empty. The browser requests relative `/v1` and `/health`
+paths; Vite proxies them to the loopback API at `127.0.0.1:3100`. Requests use
+`credentials: 'omit'`. The console rejects a cross-origin, protocol-relative,
+credentialed, non-HTTP(S), backslash, percent-encoded or ambiguous API base
+before any request; no backend CORS is added. A production deployment must
+provide the same same-origin `/v1` gateway.
+
+**Development fixtures only.** The `audit-dev` realm, `audit-console` client,
+`127.0.0.1:8180` Keycloak URL, `127.0.0.1:5174` console origin and synthetic
+passwords are labelled non-secret development fixtures, not production
+placeholders. Production placeholders remain `example.invalid`, `change_me`
+and empty values.
+
+**Browser session and logout behavior (M4).** Access, refresh and ID tokens
+stay in `keycloak-js` memory only, except the ID token is transiently placed in
+the top-level logout form body during the custom form-POST logout. Tokens are
+never written to browser storage, URLs, application logs or telemetry. The console initializes Keycloak once
+(single-flight across React StrictMode double effects) with `onLoad:
+'check-sso'`, `checkLoginIframe: false`, `silentCheckSsoFallback: false`,
+PKCE `S256`, `responseMode: 'fragment'`, `enableLogging: false`, the exact
+`http://127.0.0.1:5174/auth/callback` redirect on init and every login, and
+the exact `http://127.0.0.1:5174/silent-check-sso.html` silent-check URI.
+Initialization is bounded by a 15-second development app-level timeout (final
+value T9); after it, the adapter is neutralized and late init/auth/token events
+are cleared and never create an app session or authenticated request.
+
+The app owns four tab-scoped `sessionStorage` keys separate from the
+adapter's `kc-callback-*` storage:
+`audit-console.auth.login-transaction` (one-time callback replay marker plus
+path-only return route), `audit-console.auth.pending-login` (cookie-fallback
+root-restart return path), `audit-console.auth.logout-state` (one-time logout
+`state`) and `audit-console.auth.silent-sso-suppressed`
+(suppression/logout-pending flag). The transaction records use a 10-minute TTL
+with startup cleanup of expired entries only. Login restores only the pre-login
+pathname; filter, ordering, page-size and cursor query state are neither sent
+to Keycloak nor restored. A 401 waits for an in-flight coalesced refresh and is
+retried once; a remaining 401 starts sign-in, while 403 remains an
+authorization-denied state without sign-out or retry.
+
+Sign-out replaces the adapter `logout()` with a custom top-level form POST to
+the discovery-validated `end_session_endpoint` (exact issuer equality, HTTPS,
+or loopback HTTP only in development, endpoint on the issuer origin, 10-second
+development discovery timeout). The form sends `id_token_hint`,
+`post_logout_redirect_uri` (exact `http://127.0.0.1:5174/`), the one-time
+`state` and the OIDC `client_id` `audit-console`; the ID token exists only in
+the form body, request-body logging is disabled, and the token is never cached.
+Suppression is set before submit so an unobservable post-submit failure leaves
+the next load suppressed; a pre-submit discovery/endpoint failure clears local
+state and shows a sanitized sign-in failure. The post-logout `?state=` return
+is validated and replaced away by a pre-init bootstrap guard before Keycloak
+init or silent check; missing, mismatched, reused or expired state keeps
+suppression set and shows sign-in, and the value is never forwarded to the API.
+With suppression set, Keycloak is initialized minimally (no `onLoad`, silent
+check or 3p-cookie machinery) so explicit sign-in works without relying on
+silent SSO.
+
+`pageshow` with `persisted` and every Back/Forward `popstate` force a fresh
+session validation, clear rendered audit data first and never trust
+`event.isTrusted`. Cross-tab sign-out is detected by the next refresh or 401;
+`onAuthLogout` (iframe-only) is not relied on. Under D-M4-16 Option A the
+adapter transaction record is same-origin and shared across tabs (not
+tab-isolated); if `localStorage` is unavailable the adapter's JS-readable
+60-minute cookie fallback sets no `Path`, so a nested-route login restarts from
+`/` with the return path stored separately or fails closed. Neither behavior is
+claimed as tab-scoped or production-hardened.
+
+**Headers.** The development server sets path-scoped headers without touching
+HMR: the console document is `X-Frame-Options: DENY`,
+`frame-ancestors 'none'`, `Cache-Control: no-store`,
+`Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`;
+`/silent-check-sso.html` (and its external script) is
+`X-Frame-Options: SAMEORIGIN`, `frame-ancestors 'self'`, `no-store`,
+`no-referrer` and `nosniff`. Vite is allowed to overwrite static
+`Cache-Control`; the middleware re-asserts the path-scoped values immediately
+before the response flushes. Hashed assets keep normal caching and never get
+document framing headers.
+
+The production gateway policy is codified and unit-tested in
+`apps/console/src/lib/gateway-policy.ts`: the full document CSP (with the one
+configured Keycloak origin, no inline scripts or eval), `frame-ancestors
+'none'`, `Referrer-Policy: no-referrer`, nosniff, HTML/silent-check
+`Cache-Control: no-store`, HSTS and access-log query-string redaction for the
+console document (including the post-logout `/` return), `/auth/callback`,
+`/silent-check-sso.html`/`.js` and `/v1/events` (including event detail).
+Static asset version queries are preserved. Deploying the gateway, TLS/HSTS
+termination and verifying those headers in the target environment are
+operations-owned (O7); no production gateway is deployed from this
+repository, and development-only Vite HMR allowances never become production
+policy.
+
+**Build target.** `pnpm -C apps/console build` sets
+`VITE_BUILD_TARGET=production`. A bare `vite build`, `vite build --mode
+development`, or `NODE_ENV=development vite build` without that target fails
+closed. The effective production predicate uses `VITE_BUILD_TARGET`;
+`import.meta.env.PROD` is a secondary assertion. A production-target runtime
+rejects the development realm/client, placeholder values, loopback or
+non-HTTPS Keycloak URLs and the development bypass with a sanitized
+configuration error. `pnpm -C apps/console dev` remains a development build.
+
 ## 3. Toolchain (proposed baseline pending owner approval)
 
 The following versions are the **implementation baseline used by the M1
@@ -102,7 +251,7 @@ duplicated.
 | Prisma ORM | **7.x stable** | Current stable major line supporting Node.js 24 LTS and PostgreSQL 18; used for typed queries and schema management alongside raw SQL migrations for partial unique indexes, check constraints, and role grants (ADR-0002). |
 | PostgreSQL | **18.7** | Current stable PostgreSQL 18 release; includes `transaction_timeout` (introduced in PostgreSQL 17), which is required to bound maximum ingestion transaction duration below `INGEST_VISIBILITY_LAG_SECONDS` (§4.1, [api.md §4](api.md)). |
 | RabbitMQ | **4.4.1** | Current 4.4.x release (≥ 4.3 required so `basic.nack(requeue=true)` does not increment quorum-queue `delivery-count` during dependency-outage pauses; [messaging.md §6](messaging.md)). **Support-window requirement:** RabbitMQ community releases have a relatively short support lifecycle; operations must schedule an upgrade review before RabbitMQ 4.4 community support ends. |
-| Keycloak | **[OPEN]** until the authentication integration milestone (Phase 5) | Keycloak server/adapter version, realm, client, and role configuration remain open until Phase 5 ([decision register O7](decision-register.md#1-organizational-decisions)). |
+| Keycloak | **26.4.7** development-only image, exact tag + index digest pinned in `infra/docker-compose.yml` | The checked-in `audit-dev` realm, `audit-service`/`audit-console` clients, `audit.read` role and synthetic users are development fixtures only. Production realm/client/role configuration remains **[OPEN]** ([decision register O7](decision-register.md#1-organizational-decisions)). |
 
 Additional toolchain rules:
 
@@ -155,6 +304,12 @@ Additional toolchain rules:
   the starting point. YAML/JSON parsing alone is not validation.
 - **E2E (demo):** acceptance criteria AC-01…AC-16 from
   [mvp-scope.md](mvp-scope.md).
+- **Coverage gates (M4):** the backend keeps the mandatory 100%
+  statements/branches/functions/lines gate with full-source inclusion. The
+  console also uses full-source inclusion with the D-M4-01 **100% global and
+  per-file** gate for all four metrics; no coverage-ignore directives are
+  allowed, and only tests/setup/type declarations are excluded. Console
+  E2E/axe/privacy evidence is separate from unit coverage.
 
 ### 4.1 Required Phase 2/ingestion verification test: incremental pagination under concurrent transactions
 
