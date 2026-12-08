@@ -1,11 +1,12 @@
 # Open Decision Register
 
 > **Document status:** Proposed — authoritative list of open and decided
-> organizational and technical decisions. Last revised 2026-12-07. R-05 and
+> organizational and technical decisions. Last revised 2026-12-08. R-05 and
 > C-06 are the decided register items; the M2 specification decisions
 > C-01–C-03, C-07–C-10, and the M3 specification decisions C-11–C-15 are
-> also recorded in §4. All other items remain open. Owners are recorded only
-> where an existing document names one.
+> also recorded in §4. The M4 specification decisions D-M4-01–D-M4-21 are
+> approved for M4 development/synthetic-data scope in §5. All other items
+> remain open. Owners are recorded only where an existing document names one.
 
 This register replaces the open-question tables previously held in
 [mvp-scope.md §5](mvp-scope.md#5-open-questions). The identifiers O1–O8 and
@@ -161,7 +162,48 @@ status, and do not authorize production use.
   the same semantics. Production key management remains operations-owned; no
   production secret-management infrastructure is specified or invented.
 
-## 5. Maintenance
+## 5. M4 specification decisions (approved for M4)
+
+On 2026-12-08 the repository owner approved D-M4-01 through D-M4-21 for the M4
+development/synthetic-data scope described in the
+[M4 change](../openspec/changes/implement-admin-audit-console/design.md). This
+approval does not approve production authorization, production Keycloak,
+production deployment, HMAC identifier storage, producer-level fault isolation,
+post-commit durability, or any unrelated open decision. All 12 ADRs remain
+**Proposed**. O1, O2, O7, T1, T5, T9 and R-09 remain open; R-02 and R-03 remain
+unresolved.
+
+| ID | Approved for M4 | Scope and limitation |
+|---|---|---|
+| D-M4-01 | Console coverage: 100% statements/branches/functions/lines on all first-party `src` after configuring full-source inclusion; measure the full-source baseline in task 1.5. | The local pre-M4 78.15/67/75.29/81.65 measurement is imported-only, has no committed report, and is not a full-source baseline; the backend 100% gate is unchanged. |
+| D-M4-02 | Use exact-pinned Playwright and axe as dev-only dependencies, plus pinned browser binaries. | Adds a development-only supply-chain surface; no runtime dependency is approved. |
+| D-M4-03 | Timestamp handling uses `America/New_York` for deterministic tests: reject 2026-03-08 02:30 as a nonexistent gap; resolve 2026-11-01 01:30 to the earlier occurrence 05:30Z; send RFC 3339 UTC and display local plus exact UTC. | Test/display semantics only; no canonical timestamp-contract change. |
+| D-M4-04 | Cursor only in `history.state`; Next pushes a new entry, Back restores the preceding cursor, Forward the later one; no independent stack; direct navigation starts at the first page; reload restores the same entry's cursor; cursor sent only as the `/v1/events` API query, never in console document URL/address bar/browser history URL. | Signed cursors give integrity, not confidentiality; browser devtools/proxies may observe the API query. |
+| D-M4-05 | Expose all 20 OpenAPI event-query parameters; preset 25/50/100/200; accept any valid URL limit verified against the canonical OpenAPI maximum (200). | No schema maximum beyond the canonical contract is assumed. |
+| D-M4-06 | Manual producer/batch lookup plus an event-detail link; no batch list. | The API has no batch list; no new backend endpoint is approved. |
+| D-M4-07 | Development-only `audit-console` client; exact redirects `http://127.0.0.1:5174/auth/callback` and `http://127.0.0.1:5174/silent-check-sso.html`; exact web origin `http://127.0.0.1:5174`; exact post-logout `http://127.0.0.1:5174/` in a separate post-logout list; no wildcards; audience `audit-service`; role `audit.read`; custom form POST to trusted discovery `end_session_endpoint` with adapter-supported `id_token_hint`/`client_id`/`post_logout_redirect_uri` plus an intentional one-time `state` extension (the adapter exposes no logout `state`), exact endpoint/redirect validation, body-only ID token and no body logging; the custom form is intentional, not a workaround. | Production redirect/client configuration remains operations-owned under O7 and is not an M4 production claim. |
+| D-M4-08 | Vite dev proxy forwards `/v1`; production gateway serves the console and proxies `/v1` on the same origin; reject cross-origin API bases; no backend CORS change. | Same-origin routing must hold in both environments; M3 has no CORS. |
+| D-M4-09 | E2E fixture source and credential boundary: existing M2 RabbitMQ test producer `admin-console-dev` (source `admin-console`/`development` or `staging`); harness only in isolated server-side test infrastructure outside `src`/`dist`; console/browser never import `pg`/`amqplib`; harness `pg` use is read-only test-fixture verification and must not bypass M2 ingestion; broker credentials server-side; synthetic Keycloak users are development fixtures; runner credentials from untracked env/documented fixtures; no new API. | Preserves the read-only console boundary and avoids `PRODUCT_NOT_AUTHORIZED`; never production credentials. |
+| D-M4-10 | Accessibility target: WCAG 2.2 AA for contrast, keyboard and semantics. | Applies to the M4 console acceptance criteria. |
+| D-M4-11 | Production configuration behavior: effective build target `VITE_BUILD_TARGET=production` rejects dev realm/client/placeholders/loopback and the bypass; show a sanitized configuration error; `PROD` is secondary. | Prevents a production artifact from silently using development authentication under any `NODE_ENV`. |
+| D-M4-12 | Proactive token refresh only; manual data refresh and retry; no background polling or WebSocket. | Can be revisited; avoids surprise load and stale-data semantics. |
+| D-M4-13 | Actor identifier read-only in detail as audit evidence; list uses actor type + actor ID; never searchable/linkable. | PII minimization; no identifier search or HMAC storage is approved. |
+| D-M4-14 | Filters/ordering/limit in URL; cursor only in `history.state`; `no-referrer`; clear-filters; warning; gateway access logs redact query strings for the console document (including the post-logout `/` return), `/auth/callback`, `/silent-check-sso.html` and `/v1/events`; no filters/cursor in app logs/telemetry/third parties; absolute callback URI has no query; only stored return path is path-only. | Shared filter URLs may contain sensitive actor/entity/trace values; OIDC callback/cursor/logout-state query strings must not reach access logs. |
+| D-M4-15 | Production gateway owns CSP/referrer/nosniff/no-store/HSTS, same-origin `/v1` routing, path-specific framing and query-string log redaction; dev server uses a separate HMR-compatible policy; policy builder is unit-tested; console `X-Frame-Options: DENY`; silent-check `SAMEORIGIN`; `style-src 'unsafe-inline'` only if inline style attributes remain; `img-src data:` only for local Vite-inlined assets; request-body logging disabled for logout; path segments (event/batch IDs) may be logged and are documented as shareable identifiers. | API headers do not protect console document/assets; access/body logs must not carry tokens or sensitive query state; CSP allowances must be justified. |
+| D-M4-16 | **Option A approved.** Retain `keycloak-js@26.2.5`; accept its adapter-owned, token-free localStorage/cookie-fallback OIDC transaction storage for M4 development/synthetic-data scope; do not introduce a second OIDC transaction-state implementation. | Primary localStorage with one-hour logical expiry and consume/remove; record includes state/nonce/redirect URI/PKCE verifier/login metadata; if localStorage is unavailable, JS-readable 60-minute cookie fallback with no explicit Secure/HttpOnly/SameSite/Path, no-`Path` root-start/fail-closed caveat for nested routes; same-origin/cross-tab, not tab-scoped; access/refresh tokens memory-only; late silent-check callbacks after timeout neutralized. Accepted residual, not production isolation. |
+| D-M4-17 | Apply the client idempotently to an existing running development realm via an operator `kcadm` update, or use an owner-approved fresh container/realm; never delete volumes. | `--import-realm` does not update an existing running realm; no development data or volume deletion. |
+| D-M4-18 | Mandatory build-time failure when `command === 'build'` and `VITE_BUILD_TARGET !== 'production'`; effective production predicate uses the build target, `PROD` only secondary; test `NODE_ENV=development vite build` with and without the target. | Vite can expose `DEV=true`/`PROD=false` in a production artifact built with `NODE_ENV=development`; a post-build-only check is insufficient. |
+| D-M4-19 | Silent SSO opportunistic; external `/silent-check-sso.js` posts `location.href` to `location.origin` (never `'*'`); path-scoped framing headers; `silentCheckSsoFallback: false`; app-level timeout >10 s (development default 15 s; T9 final) with terminal abort, discarded/neutralized adapter instance, late auth events/tokens ignored and cleared, and late-result cleanup; Keycloak-origin `frame-src`/`connect-src`/`form-action`; explicit login works when silent SSO is blocked. | Inline silent-check script, broad postMessage targets, or iframe framing conflict with strict CSP are prohibited; silent SSO is not guaranteed by browser privacy settings. |
+| D-M4-20 | Fixed exact `/auth/callback`; path-only post-login restoration in tab-scoped short-lived state; filter/ordering/page-size/cursor query state is not preserved across sign-in. | Prevents explorer PII/cursor from reaching Keycloak or callback storage. |
+| D-M4-21 | Verify actual API throttling separately in the API/integration path; deterministic UI 429 handling via controlled low-limit/route interception with/without `Retry-After`; normal suite below threshold or threshold above suite rate. | Separates server throttling evidence from UI handling evidence; never disable or trip throttling globally. |
+
+**D-M4-16 Option A is approved explicitly.** The approval is limited to the
+documented `keycloak-js@26.2.5` behavior above and the M4
+development/synthetic-data scope. It does not approve a second OIDC
+transaction-state implementation, tab-scoped adapter storage, production
+transaction-state security, or any production deployment.
+
+## 6. Maintenance
 
 - When an item is decided, record the decision (and the ADR, if any) here,
   move the row to a "Decided" table with date and decider, and update every
