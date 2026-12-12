@@ -171,9 +171,12 @@ retained only as input to the T5 decision:
   `redactedPaths`.
 - A future identifier lookup would need the same HMAC and would remain exact
   match; it must not expose plaintext or enable enumeration. The key would
-  come from operations-owned secret management
-  (`ACTOR_IDENTIFIER_HMAC_KEY`); rotation policy is **[OPEN]** and would break
-  old lookups unless old keys are retained.
+  come from operations-owned secret management; rotation policy is
+  **[OPEN]** and would break old lookups unless old keys are retained.
+  `ACTOR_IDENTIFIER_HMAC_KEY` is not part of the current runtime environment
+  (neither `.env.example` nor the runtime schema declares it), because T5
+  remains unimplemented; the future key name and management are part of the
+  T5 decision only.
 - `USER`/`SERVICE` identifiers (identity established) are stored in plaintext
   as event data, but are **not** a search parameter in v1.
 - **M2 mitigation — R-01 remains [OPEN]:** accepted events remove an
@@ -200,6 +203,23 @@ access policy are **[OPEN]**.
   configuration holds names and safe placeholders only (`example.invalid`,
   `change_me`, empty values). Production realm/client/identity values remain
   operations-owned (O7) and are never committed.
+- **Runtime/operator split (M5).** Configuration is split into a git-ignored
+  runtime `.env` (API/consumer values) and a git-ignored operator
+  `.env.operator` (Compose interpolation for bootstrap, migration, RabbitMQ,
+  Keycloak and the Grafana service). It is not mounted wholesale into any
+  container. The API and consumer load only `.env`, the console receives only
+  browser-facing values, and runtime validation strips the exact
+  `RUNTIME_OPERATOR_ONLY_KEYS` list as defense in depth, so operator
+  credentials are never loaded by runtime services. Compose maps only
+  `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` to
+  `GF_SECURITY_ADMIN_USER` / `GF_SECURITY_ADMIN_PASSWORD` on the Grafana
+  service; missing values fail Compose interpolation, and an existing
+  `grafana.db` password is not reset by an environment change. The legacy combined
+  `apps/api/.env` is ignored by the API, consumer, Prisma, test and operator
+  loaders. `AUDIT_CURSOR_HMAC_KEY` is a **real local runtime secret** (required,
+  no fallback, generated into `.env` without printing it and never committed);
+  it is distinct from the committed development-only synthetic fixtures below,
+  and it is cursor signing (C-15), not the T5 identifier-HMAC scheme.
 - **Labelled non-secret development fixtures are distinct from production
   placeholders.** The checked-in development Keycloak realm `audit-dev`, the
   public browser client `audit-console`, the public API client
@@ -295,10 +315,20 @@ access policy are **[OPEN]**.
   git-ignored and must never be published, committed or attached to external
   reports; delete them before sharing a diagnostic bundle.
 - **Development realm updates.** An existing running development realm is
-  updated idempotently with the operator `kcadm` script
-  (`infra/keycloak/apply-audit-console-client.mjs`); `--import-realm` only
-  covers a fresh realm. No data or volume is deleted and the existing
-  `audit-service` client and synthetic users are untouched.
+  updated idempotently with the approved D2 Admin REST one-shot
+  (`pnpm -C apps/api keycloak:config`), using only the dedicated
+  `KEYCLOAK_CONFIG_ADMIN_*` credentials with the narrow `manage-clients`
+  privilege. The historical host `kcadm` script is out of M5.0 scope and is
+  **not** an approved alternate path. `--import-realm` only covers a fresh
+  realm. No data or volume is deleted and the existing `audit-service` client
+  and synthetic users are untouched. The supported/pinned Keycloak version is
+  **26.4.7**. Keycloak 26.8.2 changes protocol-mapper administration
+  permissions and requires the `kc-admin-api` Admin REST audience scope; any
+  upgrade requires a separate compatibility review and owner approval of any
+  permission or token-flow change, and must not silently grant `manage-realm`
+  or expand operator privileges. See
+  [`infra/keycloak/README.md`](../infra/keycloak/README.md) and the
+  [official 26.8.2 upgrade guide](https://www.keycloak.org/docs/26.8.2/upgrading/).
 - **Production-build rejection.** The standard console build sets
   `VITE_BUILD_TARGET=production`; a build without that exact target fails
   closed, independent of `NODE_ENV` or Vite mode. A production-target runtime

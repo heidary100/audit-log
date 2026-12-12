@@ -31,8 +31,13 @@
   [status vocabulary](README.md#status-vocabulary) (`[CONFIRMED]`,
   `[PROPOSED]`, `[APPROVED]`, `[OPEN]`, `[ASSUMPTION]`, `[BLOCKER]`), and
   decisions are recorded as ADRs before code relies on them.
-- **Secrets:** `.env` is git-ignored; `.env.example` contains names and safe
-  placeholders only. No real URLs, realms, or credentials in the repository.
+- **Secrets:** the environment is split into a git-ignored runtime `.env`
+  (from `.env.example`) and a git-ignored operator `.env.operator` (from
+  `.env.operator.example`); both examples contain names and safe placeholders
+  only. Create the local files with `umask 077` and `chmod 600`. Operator
+  credentials are never loaded by the API or consumer. The legacy combined
+  `apps/api/.env` is ignored by the runtime, Prisma and operator loaders. No
+  real URLs, realms, or credentials in the repository.
 - **Docs:** the JSON Schema and OpenAPI files are canonical contracts;
   prose explains them. Keep docs concise; update affected documents and ADRs
   in the same change that alters a decision.
@@ -112,18 +117,23 @@ The existing `audit-service` client and synthetic users (`audit-reader`,
 development placeholders; production OIDC remains operations-owned (O7).
 
 `--import-realm` only imports a realm that does not exist. Apply the client
-idempotently to the running development realm (create when absent, update when
-present, preserving protocol-mapper ids) with:
+idempotently to the running development realm with the approved D2 Admin REST
+one-shot:
 
 ```bash
-# from the repository root; uses docker exec audit-keycloak kcadm.sh
-node infra/keycloak/apply-audit-console-client.mjs
+# requires .env.operator with the dedicated KEYCLOAK_CONFIG_ADMIN_* credentials
+# and live owner approval
+pnpm -C apps/api keycloak:config
 ```
 
-The script verifies the running representation and fails on drift. It never
-prints credentials, deletes data or touches volumes. A fresh realm can be
-verified offline without starting a server or publishing a port (the container
-filesystem is discarded; no volume is created):
+The one-shot requires the existing `audit-console` client; it never creates,
+deletes or recreates a client. It preserves protocol-mapper ids, verifies the
+complete fixture and is a no-op on a second run. See
+[`infra/keycloak/README.md`](../infra/keycloak/README.md). The historical host
+`kcadm` script is out of M5.0 scope and is **not** an approved alternate path.
+
+A fresh realm can be verified offline without starting a server or publishing a
+port (the container filesystem is discarded; no volume is created):
 
 ```bash
 docker run --rm --network none \
@@ -351,6 +361,36 @@ password-grant token for synthetic user `audit-reader` carries
 `realm_access.roles`. `audit-no-role` has no `realm_access` roles. These values
 align `KEYCLOAK_TOKEN_TYPE=Bearer` and `KEYCLOAK_ROLE_SOURCE=realm` with the
 verifier; role/claim placement remains O7/open for production.
+
+Generate the local development cursor key without printing it. The snippet
+rewrites only the two cursor lines in the git-ignored runtime `.env`
+(preserving every other value), uses 48 cryptographically random bytes encoded
+as base64, and never echoes the key or the key ID. It is runtime-only: the key
+never belongs in `.env.operator` and is never committed.
+
+```bash
+# from the repository root; writes .env and prints no secret
+node -e '
+const { readFileSync, writeFileSync, chmodSync, renameSync } = require("node:fs");
+const { randomBytes } = require("node:crypto");
+const path = ".env";
+const key = randomBytes(48).toString("base64");
+const id = "local-dev-1";
+const lines = readFileSync(path, "utf8").split("\n");
+const kept = lines.filter(
+  (line) =>
+    !line.startsWith("AUDIT_CURSOR_HMAC_KEY=") &&
+    !line.startsWith("AUDIT_CURSOR_ACTIVE_KEY_ID="),
+);
+if (kept.length > 0 && kept[kept.length - 1] === "") kept.pop();
+kept.push(`AUDIT_CURSOR_HMAC_KEY=${key}`, `AUDIT_CURSOR_ACTIVE_KEY_ID=${id}`, "");
+const tmp = `${path}.tmp`;
+writeFileSync(tmp, kept.join("\n"), { mode: 0o600 });
+chmodSync(tmp, 0o600);
+renameSync(tmp, path);
+'
+```
+
 - `AUDIT_CURSOR_HMAC_KEY` contains canonical base64 that decodes to at least
   32 bytes of cryptographically random key material. It is required; there is
   no hardcoded or fallback key. The optional previous key meets the same
@@ -399,6 +439,41 @@ verifier; role/claim placement remains O7/open for production.
   consuming; a non-zero value no greater than
   `INGEST_TRANSACTION_TIMEOUT_MS` and strictly below the visibility lag is
   required.
+
+### 4.4 Runtime and operator environment boundary
+
+Two git-ignored files at the repository root replace the legacy combined
+layout. Neither file is committed; create them with `umask 077` and keep both
+at `chmod 600`.
+
+| File | Owner/loader | Contents |
+|---|---|---|
+| `.env` | API, consumer | Runtime values only: `NODE_ENV`, `PORT`/`HOST`, consumer metrics host/port, `DATABASE_URL` as `audit_app`, `AMQP_CONSUMER_URL` as `audit-consumer-dev`, limits, registry/schema paths, Keycloak issuer/JWKS, cursor settings (including the real local `AUDIT_CURSOR_HMAC_KEY`) and query/batch settings. |
+| `.env.operator` | Compose interpolation; `db:bootstrap`, `db:migrate`, `broker:bootstrap`, `producer:send`; Grafana receives only its two mapped values | Operator-only credentials: `POSTGRES_*`, `RABBITMQ_DEFAULT_*`, `RABBITMQ_VHOST`, migration/bootstrap/producer URLs, RabbitMQ management URL, `KEYCLOAK_BOOTSTRAP_ADMIN_*`, `KEYCLOAK_CONFIG_ADMIN_*` and `GRAFANA_ADMIN_*`. Compose maps only `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` to Grafana's `GF_SECURITY_ADMIN_USER` / `GF_SECURITY_ADMIN_PASSWORD`; it is not mounted wholesale. |
+
+- **Shared keys:** `NODE_ENV`, `DB_BOOTSTRAP_CREATEDB` and
+  `INGEST_TRANSACTION_TIMEOUT_MS` are runtime/operator settings, not operator
+  credentials. The runtime schema validates them and the operator role
+  bootstrap also reads them, so they intentionally appear in both examples.
+- **No operator credentials at runtime:** the API and consumer load only
+  `.env`. `validateEnv` also deletes the exact `RUNTIME_OPERATOR_ONLY_KEYS`
+  list from the merged configuration and `process.env` as defense in depth.
+- **Grafana mapping:** Compose passes only the two mapped `GF_SECURITY_ADMIN_*`
+  values to Grafana. Missing `GRAFANA_ADMIN_USER`/`GRAFANA_ADMIN_PASSWORD`
+  fails Compose interpolation. An existing `grafana.db` password is not reset
+  by changing the environment; use the documented owner-approved CLI reset
+  after a verified backup.
+- **Console dev-server values are not in the root `.env`.** Vite reads
+  `apps/console/.env`/`.env.local` in host mode, and Compose passes
+  `DEV_SERVER_HOST`/`DEV_API_PROXY_TARGET` as process environment; neither path
+  loads the repository-root `.env`. They appear in `.env.example` only for
+  completeness/central reference.
+- **Legacy file ignored:** `apps/api/.env` is no longer loaded by the API,
+  consumer, Prisma config, test helper or operator scripts. It is kept only
+  because the owner has not authorized deleting it.
+- **Permissions:** `.env` and `.env.operator` are `0600` (or created under
+  `umask 077`) and never printed; `docker inspect` and container
+  `/proc/1/environ` are treated as secret-bearing.
 
 ## 5. Definition of done (documentation phase)
 

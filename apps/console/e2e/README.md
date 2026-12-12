@@ -30,7 +30,7 @@ From the repository root:
 
 ```bash
 # 1. Isolated infrastructure only (never the other-* containers)
-docker compose --env-file .env -f infra/docker-compose.yml up -d
+docker compose --env-file .env --env-file .env.operator -f infra/docker-compose.yml up -d
 # audit-postgres 127.0.0.1:5433, audit-rabbitmq 127.0.0.1:5672/15672,
 # audit-keycloak 127.0.0.1:8180
 
@@ -282,8 +282,10 @@ pnpm -C apps/console exec playwright install --dry-run chromium
   client `webOrigins` allow-list (the token endpoint reflects the request
   `Origin`). The prerequisite suite therefore verifies the exact redirect URIs
   and post-logout redirect live, and asserts the exact `webOrigins` value in
-  the checked-in realm fixture. Applying the client to a running realm remains
-  the documented operator step (`infra/keycloak/apply-audit-console-client.mjs`).
+  the checked-in realm fixture. Applying the client to a running realm uses the
+  approved D2 Admin REST one-shot (`pnpm -C apps/api keycloak:config`) with the
+  dedicated `KEYCLOAK_CONFIG_ADMIN_*` credentials and live owner approval. The
+  historical host `kcadm` helper is not an approved M5.0 alternate path.
 - The suite runs with one worker for deterministic fixture IDs and ordering.
 - `reuseExistingServer: true` means an already-running API/consumer/console is
   reused. If you started one manually, it must use the same E2E environment
