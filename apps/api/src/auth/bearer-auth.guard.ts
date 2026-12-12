@@ -4,11 +4,12 @@ import {
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import {
-  isV1Path,
   serviceUnavailable,
   unauthorized,
 } from '../http/problem-details.js';
+import { isPublicRoute } from '../http/public-route.js';
 import { extractBearerToken } from './bearer.js';
 import { AuthenticationError, AuthenticationUnavailableError } from './errors.js';
 import type { AuthenticatedRequest } from './principal-request.js';
@@ -35,14 +36,18 @@ export class BearerAuthGuard implements CanActivate {
     },
     @Inject(QUERY_METRICS)
     private readonly metrics: QueryMetrics,
+    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const path = request.path ?? request.originalUrl;
-    if (!isV1Path(path)) {
+    // Default-deny: only explicitly marked public handlers bypass the guard.
+    // A path that merely fails a `/v1` prefix test is not public.
+    if (isPublicRoute(this.reflector, context)) {
       return true;
     }
+
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const path = request.path ?? request.originalUrl;
 
     try {
       const token = extractBearerToken(request.headers as Record<string, unknown>);

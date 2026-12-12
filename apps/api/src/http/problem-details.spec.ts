@@ -45,6 +45,8 @@ describe('problem-details factories', () => {
     ['/v1/', true],
     ['/v1/events', true],
     ['/v1/events?x=1', true],
+    ['/V1/events', false],
+    ['/V1/EVENTS', false],
     ['/health/live', false],
     ['/metrics', false],
     ['/v2/events', false],
@@ -109,12 +111,26 @@ function fakeHost(
   originalUrl?: string,
 ): {
   host: ArgumentsHost;
-  response: { status: ReturnType<typeof vi.fn>; setHeader: ReturnType<typeof vi.fn>; json: ReturnType<typeof vi.fn> };
+  response: {
+    status: ReturnType<typeof vi.fn>;
+    setHeader: ReturnType<typeof vi.fn>;
+    json: ReturnType<typeof vi.fn>;
+    send: ReturnType<typeof vi.fn>;
+  };
   adapter: { reply: ReturnType<typeof vi.fn>; isHeadersSent: () => boolean; end: ReturnType<typeof vi.fn> };
 } {
-  const response = { status: vi.fn(), setHeader: vi.fn(), json: vi.fn() };
+  const response = {
+    status: vi.fn(),
+    setHeader: vi.fn(),
+    json: vi.fn(),
+    send: vi.fn(),
+  };
   const adapter = { reply: vi.fn(), isHeadersSent: () => false, end: vi.fn() };
-  const request = { path, originalUrl };
+  const request = {
+    path,
+    originalUrl,
+    app: { get: vi.fn(() => true), set: vi.fn() },
+  };
   return {
     host: {
       switchToHttp: () => ({
@@ -149,14 +165,17 @@ describe('V1ProblemFilter', () => {
     expect(adapter.reply).not.toHaveBeenCalled();
   });
 
-  it('delegates unversioned paths to the Nest base filter', () => {
-    const { host, adapter } = fakeHost('/health/live');
+  it('delegates unversioned paths to the Nest base filter with API headers', () => {
+    const { host, response, adapter } = fakeHost('/health/live');
     filterFor(adapter).catch(new HttpException('safe', 404), host);
     expect(adapter.reply).toHaveBeenCalledWith(
       expect.anything(),
       { statusCode: 404, message: 'safe' },
       404,
     );
+    expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(response.setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+    expect(response.setHeader).toHaveBeenCalledWith('Referrer-Policy', 'no-referrer');
   });
 
   it('falls back to originalUrl when Express exposes no path', () => {

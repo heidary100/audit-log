@@ -1,5 +1,6 @@
 import { Controller, Get, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import { Public } from '../http/public-route.js';
 import { metricsRegistry, processUptimeSeconds } from '../metrics/metrics.registry.js';
 
 /**
@@ -9,6 +10,7 @@ import { metricsRegistry, processUptimeSeconds } from '../metrics/metrics.regist
  */
 @Controller()
 export class MetricsController {
+  @Public()
   @Get('metrics')
   async metrics(@Res() res: Response): Promise<void> {
     processUptimeSeconds.set(process.uptime());

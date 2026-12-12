@@ -23,7 +23,10 @@ const mocks = vi.hoisted(() => {
   };
   return {
     app,
-    create: vi.fn(async () => app),
+    create: vi.fn(async (...args: unknown[]) => {
+      void args;
+      return app;
+    }),
     configGet,
     queryRaw,
     log: vi.fn(),
@@ -71,9 +74,14 @@ describe('bootstrap (main.ts)', () => {
     process.exitCode = originalExitCode;
   });
 
-  it('creates the app, disables fingerprinting, enables shutdown hooks, and listens on 127.0.0.1 with the default port', async () => {
+  it('creates the app with canonical routing, disables fingerprinting, enables shutdown hooks, and listens on 127.0.0.1 with the default port', async () => {
     await bootstrap();
     expect(mocks.create).toHaveBeenCalledOnce();
+    const adapter = mocks.create.mock.calls[0]?.[1] as {
+      getInstance(): { get(name: string): unknown };
+    };
+    expect(adapter.getInstance().get('case sensitive routing')).toBe(true);
+    expect(adapter.getInstance().get('strict routing')).toBe(true);
     expect(mocks.app.disable).toHaveBeenCalledWith('x-powered-by');
     expect(mocks.app.enableShutdownHooks).toHaveBeenCalledOnce();
     expect(mocks.app.listen).toHaveBeenCalledOnce();

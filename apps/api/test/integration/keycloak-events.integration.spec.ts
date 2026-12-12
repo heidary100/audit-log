@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, type TestContext } from 'vitest';
 import { validateEnv, type AppEnv } from '../../src/config/env.validation.js';
+import { createCanonicalExpressAdapter } from '../../src/http/express-adapter.js';
 import { HttpModule } from '../../src/http/http.module.js';
 import { insertAcceptedEvent } from '../../src/persistence/event-repository.js';
 import { PrismaModule } from '../../src/prisma/prisma.module.js';
@@ -126,8 +127,13 @@ describe.skipIf(!integrationEnabled)('real event controller AC-11 (Keycloak)', (
         HttpModule,
       ],
     }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication(createCanonicalExpressAdapter());
     await app.init();
+    const expressApp = app.getHttpAdapter().getInstance() as {
+      get(name: string): unknown;
+    };
+    expect(expressApp.get('case sensitive routing')).toBe(true);
+    expect(expressApp.get('strict routing')).toBe(true);
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${address.port}`;

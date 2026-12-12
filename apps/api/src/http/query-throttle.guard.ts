@@ -4,8 +4,10 @@ import {
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
-import { isV1Path, tooManyRequests } from './problem-details.js';
+import { tooManyRequests } from './problem-details.js';
+import { isPublicRoute } from './public-route.js';
 import type { FixedWindowRateLimiter } from './rate-limiter.js';
 import { QUERY_METRICS, queryResourceForPath, type QueryMetrics } from './query-metrics.js';
 import { QUERY_RATE_LIMITER } from './tokens.js';
@@ -29,14 +31,17 @@ export class QueryThrottleGuard implements CanActivate {
     private readonly limiter: FixedWindowRateLimiter,
     @Inject(QUERY_METRICS)
     private readonly metrics: QueryMetrics,
+    private readonly reflector: Reflector,
   ) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<Request>();
-    const path = request.path ?? request.originalUrl;
-    if (!isV1Path(path)) {
+    // Default-deny: only explicitly marked public handlers bypass the throttle.
+    if (isPublicRoute(this.reflector, context)) {
       return true;
     }
+
+    const request = context.switchToHttp().getRequest<Request>();
+    const path = request.path ?? request.originalUrl;
     const decision = this.limiter.check(remoteAddress(request));
     if (!decision.allowed) {
       this.metrics.recordRateLimited();

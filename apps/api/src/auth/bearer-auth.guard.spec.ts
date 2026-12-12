@@ -1,14 +1,35 @@
 import type { ExecutionContext } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
+import { Public } from '../http/public-route.js';
 import { AuthenticationError, AuthenticationUnavailableError } from './errors.js';
 import { BearerAuthGuard } from './bearer-auth.guard.js';
 import { OIDC_TOKEN_VERIFIER } from './tokens.js';
 import type { QueryMetrics } from '../http/query-metrics.js';
 
-function context(request: Record<string, unknown>): ExecutionContext {
+class PrivateController {
+  handler(): void {}
+}
+
+class PublicController {
+  @Public()
+  handler(): void {}
+}
+
+function context(
+  request: Record<string, unknown>,
+  handler: (...args: never[]) => unknown = PrivateController.prototype.handler,
+  controller: new (...args: never[]) => unknown = PrivateController,
+): ExecutionContext {
   return {
     switchToHttp: () => ({ getRequest: () => request }),
+    getHandler: () => handler,
+    getClass: () => controller,
   } as unknown as ExecutionContext;
+}
+
+function publicContext(request: Record<string, unknown>): ExecutionContext {
+  return context(request, PublicController.prototype.handler, PublicController);
 }
 
 function metrics(): QueryMetrics {
@@ -21,22 +42,36 @@ function metrics(): QueryMetrics {
 }
 
 function guardWith(verify: (token: string) => Promise<{ subject: string; roles: string[] }>) {
-  return new BearerAuthGuard({ verify }, metrics());
+  return new BearerAuthGuard({ verify }, metrics(), new Reflector());
 }
 
 describe('BearerAuthGuard', () => {
-  it('skips unversioned paths', async () => {
-    const guard = guardWith(vi.fn());
-    await expect(guard.canActivate(context({ path: '/health/live', headers: {} }))).resolves.toBe(
-      true,
-    );
+  it('skips explicitly public handlers without invoking the verifier', async () => {
+    const verify = vi.fn();
+    const guard = new BearerAuthGuard({ verify }, metrics(), new Reflector());
+    await expect(
+      guard.canActivate(publicContext({ path: '/health/live', headers: {} })),
+    ).resolves.toBe(true);
+    expect(verify).not.toHaveBeenCalled();
   });
 
-  it('falls back to originalUrl for the path check', async () => {
+  it.each(['/health/live', '/metrics'])(
+    'does not treat an unmarked %s path as public',
+    async (path) => {
+      const guard = guardWith(vi.fn());
+      await expect(guard.canActivate(context({ path, headers: {} }))).rejects.toMatchObject({
+        status: 401,
+      });
+    },
+  );
+
+  it('falls back to originalUrl for metrics when path is absent', async () => {
     const guard = guardWith(vi.fn());
     await expect(
-      guard.canActivate(context({ path: undefined, originalUrl: '/metrics', headers: {} })),
-    ).resolves.toBe(true);
+      guard.canActivate(
+        context({ path: undefined, originalUrl: '/v1/events', headers: {} }),
+      ),
+    ).rejects.toMatchObject({ status: 401 });
   });
 
   it('attaches only subject and roles on success', async () => {
@@ -71,6 +106,7 @@ describe('BearerAuthGuard', () => {
         },
       },
       m,
+      new Reflector(),
     );
     await expect(
       guard.canActivate(context({ path: '/v1/events', headers: { authorization: 'Bearer abc' } })),

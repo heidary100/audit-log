@@ -7,13 +7,18 @@ import type { AppEnv } from './config/env.validation.js';
 import { assertRuntimeTransactionTimeout } from './config/transaction-timeout.js';
 import { AppModule } from './app.module.js';
 import { Prisma } from './generated/prisma/client.js';
+import { createCanonicalExpressAdapter } from './http/express-adapter.js';
 import { PrismaService } from './prisma/prisma.service.js';
 
 const DEFAULT_PORT = 3100;
 const DEFAULT_HOST = '127.0.0.1';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Apply canonical routing settings before Nest registers controller routes.
+  // This is the first defense against mixed-case/trailing-slash aliases; the
+  // default-deny guards are the second.
+  const adapter = createCanonicalExpressAdapter();
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, adapter);
   // Zero-dependency fingerprinting hardening; the `/v1` response security
   // headers (and opt-in HSTS) are applied by ResponseHeadersMiddleware.
   app.disable('x-powered-by');

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthenticationError, AuthenticationUnavailableError } from '../src/auth/errors.js';
 import { OIDC_TOKEN_VERIFIER } from '../src/auth/tokens.js';
 import { validateEnv } from '../src/config/env.validation.js';
+import { createCanonicalExpressAdapter } from '../src/http/express-adapter.js';
 import { HealthModule } from '../src/health/health.module.js';
 import { HttpModule } from '../src/http/http.module.js';
 import { PrismaModule } from '../src/prisma/prisma.module.js';
@@ -59,7 +60,7 @@ async function createApp(overrides: Record<string, string> = {}): Promise<TestAp
     .useValue({ $queryRaw: async () => [{ '?column?': 1 }] })
     .compile();
 
-  const app = moduleRef.createNestApplication();
+  const app = moduleRef.createNestApplication(createCanonicalExpressAdapter());
   await app.init();
   await app.listen(0, '127.0.0.1');
   const address = app.getHttpServer().address() as AddressInfo;
@@ -164,11 +165,15 @@ describe('/v1 HTTP foundation', () => {
     expect(await authorized.json()).toMatchObject({ status: 405 });
   });
 
-  it('treats /v1/ as the authenticated root and returns 404 when authorized', async () => {
+  it('authenticates the exact /v1 root and rejects the non-canonical /v1/ alias', async () => {
     current = await createApp();
-    expect((await fetch(`${current.baseUrl}/v1/`)).status).toBe(401);
-    const authorized = await fetch(`${current.baseUrl}/v1/`, { headers: auth('role-token') });
+    expect((await fetch(`${current.baseUrl}/v1`)).status).toBe(401);
+    const authorized = await fetch(`${current.baseUrl}/v1`, { headers: auth('role-token') });
     expect(authorized.status).toBe(404);
+    expect((await fetch(`${current.baseUrl}/v1/`)).status).toBe(404);
+    expect(
+      (await fetch(`${current.baseUrl}/v1/`, { headers: auth('role-token') })).status,
+    ).toBe(404);
   });
 
   it('leaves health and metrics unchanged and unauthenticated', async () => {

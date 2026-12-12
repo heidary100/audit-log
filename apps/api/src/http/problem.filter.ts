@@ -5,7 +5,7 @@ import {
   type ArgumentsHost,
 } from '@nestjs/common';
 import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import {
   ProblemDetailsException,
   internalError,
@@ -16,6 +16,7 @@ import {
   tooManyRequests,
   type ProblemDocument,
 } from './problem-details.js';
+import { applyApiSecurityHeaders, suppressEtag } from './security-headers.js';
 
 interface RequestLike {
   readonly path?: string;
@@ -118,17 +119,25 @@ function requestPath(host: ArgumentsHost): string | undefined {
  */
 @Catch()
 export class V1ProblemFilter extends BaseExceptionFilter {
-  constructor(adapterHost: HttpAdapterHost) {
-    super(adapterHost.httpAdapter);
+  constructor(private readonly adapterHost: HttpAdapterHost) {
+    // Resolve the adapter at catch time. The filter is constructed while the
+    // module is being initialized, before HttpAdapterHost has necessarily been
+    // attached; capturing it here would leave the unversioned/404 path with an
+    // undefined applicationRef and turn a safe 404 into a 500.
+    super();
   }
 
   override catch(exception: unknown, host: ArgumentsHost): void {
+    const request = host.switchToHttp().getRequest<Request>();
+    const response = host.switchToHttp().getResponse<Response>();
+    applyApiSecurityHeaders(response);
+    suppressEtag(request, response);
+
     if (!isV1Path(requestPath(host))) {
-      super.catch(exception, host);
+      new BaseExceptionFilter(this.adapterHost.httpAdapter).catch(exception, host);
       return;
     }
 
-    const response = host.switchToHttp().getResponse<Response>();
     const mapped = toProblem(exception);
     response.status(mapped.document.status);
     response.setHeader('Content-Type', 'application/problem+json');

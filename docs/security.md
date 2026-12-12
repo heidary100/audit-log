@@ -375,6 +375,25 @@ access policy are **[OPEN]**.
     request (`request.secure`). Because no trusted-proxy setting is approved,
     client forwarding headers are not trusted; a TLS-terminating proxy owns
     HSTS when it terminates TLS upstream.
+  - **Canonical route matching and explicit public endpoints (C1).** The
+    Express adapter is configured with `case sensitive routing=true` and
+    `strict routing=true` before Nest registers controller routes. Mixed-case
+    and trailing-slash aliases do not resolve to controllers; raw dot-segment,
+    duplicate-slash, backslash and percent-encoded pathnames are rejected with
+    404 before routing. Query-string encoding is not treated as path
+    encoding. A client or upstream proxy that normalizes dot segments before
+    the API can still reach the canonical private route only through the
+    default-deny guards; upstream proxies must reject or consistently
+    normalize such paths. Authentication and authorization are default-deny:
+    only `GET /health/live`, `GET /health/ready` and `GET /metrics` carry
+    explicit **method-level** `@Public()` metadata; class-level public
+    metadata is ignored, and every other handler requires a bearer token and
+    the audit-read role. The guards no longer treat "not a lowercase `/v1`
+    path" as public, and unknown paths do not acquire public status. Early
+    canonical-path 404s and ordinary unknown-route 404s receive
+    `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+    `Referrer-Policy: no-referrer` and no ETag. Regression coverage is in
+    `apps/api/test/route-security.e2e-spec.ts`.
 - **Read scope:** M3 permits global `audit.read` access only with
   `NODE_ENV=development`, `AUDIT_SYNTHETIC_DATA_ONLY=true`, and loopback
   database, issuer, explicit JWKS (if configured) and broker hosts. Production

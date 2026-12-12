@@ -13,6 +13,7 @@ import { BearerAuthGuard } from '../auth/bearer-auth.guard.js';
 import { SystemClock, type Clock } from '../common/clock.js';
 import type { AppEnv } from '../config/env.validation.js';
 import { NestSafeLogger } from '../observability/safe-logger.js';
+import { CanonicalPathMiddleware } from './canonical-path.middleware.js';
 import { V1ProblemFilter } from './problem.filter.js';
 import { QueryLoggingInterceptor } from './query-logging.interceptor.js';
 import {
@@ -34,8 +35,9 @@ const globalGuards: Provider[] = [
 
 /**
  * `/v1` HTTP foundation: catch-all route, problem-details filter, response
- * hardening and the ordered throttle/auth/role guards. Unversioned health and
- * metrics controllers keep their existing behavior and bypass the guards.
+ * hardening and the ordered throttle/auth/role guards. Health and metrics
+ * handlers are explicitly `@Public()`; every other handler is protected by
+ * default, regardless of its path.
  */
 @Module({
   imports: [AuthModule],
@@ -69,13 +71,14 @@ const globalGuards: Provider[] = [
       useFactory: (adapterHost: HttpAdapterHost): V1ProblemFilter =>
         new V1ProblemFilter(adapterHost),
     },
+    CanonicalPathMiddleware,
     ResponseHeadersMiddleware,
   ],
 })
 export class HttpModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     consumer
-      .apply(ResponseHeadersMiddleware)
+      .apply(CanonicalPathMiddleware, ResponseHeadersMiddleware)
       .forRoutes({ path: '{*path}', method: RequestMethod.ALL });
   }
 }

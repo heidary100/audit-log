@@ -1,13 +1,34 @@
 import type { ExecutionContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppEnv } from '../config/env.validation.js';
+import { Public } from '../http/public-route.js';
 import { AuditReadRoleGuard } from './audit-read-role.guard.js';
 
-function context(request: Record<string, unknown>): ExecutionContext {
+class PrivateController {
+  handler(): void {}
+}
+
+class PublicController {
+  @Public()
+  handler(): void {}
+}
+
+function context(
+  request: Record<string, unknown>,
+  handler: (...args: never[]) => unknown = PrivateController.prototype.handler,
+  controller: new (...args: never[]) => unknown = PrivateController,
+): ExecutionContext {
   return {
     switchToHttp: () => ({ getRequest: () => request }),
+    getHandler: () => handler,
+    getClass: () => controller,
   } as unknown as ExecutionContext;
+}
+
+function publicContext(request: Record<string, unknown>): ExecutionContext {
+  return context(request, PublicController.prototype.handler, PublicController);
 }
 
 function guard(
@@ -19,6 +40,7 @@ function guard(
       get: (key: keyof AppEnv) => (key === 'AUDIT_READ_SCOPE' ? readScope : roleName),
     } as unknown as ConfigService<AppEnv, true>,
     metrics(),
+    new Reflector(),
   );
 }
 
@@ -32,12 +54,29 @@ function metrics(): import('../http/query-metrics.js').QueryMetrics {
 }
 
 describe('AuditReadRoleGuard', () => {
-  it('skips unversioned paths', () => {
-    expect(guard().canActivate(context({ path: '/metrics' }))).toBe(true);
+  it('skips explicitly public handlers', () => {
+    expect(guard().canActivate(publicContext({ path: '/metrics' }))).toBe(true);
   });
 
-  it('falls back to originalUrl for the path check', () => {
-    expect(guard().canActivate(context({ path: undefined, originalUrl: '/metrics' }))).toBe(true);
+  it.each(['/health/live', '/metrics'])(
+    'does not treat an unmarked %s path as public',
+    (path) => {
+      expect(() => guard().canActivate(context({ path }))).toThrow(
+        expect.objectContaining({ status: 403 }),
+      );
+    },
+  );
+
+  it('falls back to originalUrl for metrics when path is absent', () => {
+    expect(
+      guard().canActivate(
+        context({
+          path: undefined,
+          originalUrl: '/v1/events',
+          principal: { subject: 'u', roles: ['audit.read'] },
+        }),
+      ),
+    ).toBe(true);
   });
 
   it('allows a principal carrying the configured role', () => {

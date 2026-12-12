@@ -1,5 +1,6 @@
 import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import { Public } from '../http/public-route.js';
 import { HealthService } from './health.service.js';
 
 export interface HealthStatusBody {
@@ -24,11 +25,13 @@ const NOT_READY_BODY: ProblemBody = {
 export class HealthController {
   constructor(private readonly healthService: HealthService) {}
 
+  @Public()
   @Get('live')
   live(): HealthStatusBody {
     return this.healthService.live();
   }
 
+  @Public()
   @Get('ready')
   async ready(@Res({ passthrough: true }) res: Response): Promise<HealthStatusBody | ProblemBody> {
     const ready = await this.healthService.isDatabaseReady();

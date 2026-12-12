@@ -1,8 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
 import type { AppEnv } from '../config/env.validation.js';
-import { forbidden, isV1Path } from '../http/problem-details.js';
+import { forbidden } from '../http/problem-details.js';
+import { isPublicRoute } from '../http/public-route.js';
 import {
   QUERY_METRICS,
   queryResourceForPath,
@@ -23,17 +25,20 @@ export class AuditReadRoleGuard implements CanActivate {
   constructor(
     config: ConfigService<AppEnv, true>,
     @Inject(QUERY_METRICS) private readonly metrics: QueryMetrics,
+    private readonly reflector: Reflector,
   ) {
     this.roleName = config.get('KEYCLOAK_AUDIT_READ_ROLE', { infer: true });
     this.readScope = config.get('AUDIT_READ_SCOPE', { infer: true });
   }
 
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const path = request.path ?? request.originalUrl;
-    if (!isV1Path(path)) {
+    // Default-deny: only explicitly marked public handlers bypass the guard.
+    if (isPublicRoute(this.reflector, context)) {
       return true;
     }
+
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const path = request.path ?? request.originalUrl;
     // M3 has exactly one approved scope (`global`, development-only). A
     // missing/unknown scope means no authorized read path; startup already
     // fails closed for an unsupported value.

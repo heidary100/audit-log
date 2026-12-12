@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import type { AppEnv } from '../src/config/env.validation.js';
+import { createCanonicalExpressAdapter } from '../src/http/express-adapter.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { projectDatabaseUrl } from './project-database.js';
 import { loadTestEnv } from './test-env.js';
@@ -28,8 +29,13 @@ describe('App (e2e-ish)', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication(createCanonicalExpressAdapter());
     await app.init();
+    const expressApp = app.getHttpAdapter().getInstance() as {
+      get(name: string): unknown;
+    };
+    expect(expressApp.get('case sensitive routing')).toBe(true);
+    expect(expressApp.get('strict routing')).toBe(true);
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${address.port}`;

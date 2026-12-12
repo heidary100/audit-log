@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AuthenticationError } from '../src/auth/errors.js';
 import { OIDC_TOKEN_VERIFIER } from '../src/auth/tokens.js';
 import { validateEnv } from '../src/config/env.validation.js';
+import { createCanonicalExpressAdapter } from '../src/http/express-adapter.js';
 import { HealthModule } from '../src/health/health.module.js';
 import { HttpModule } from '../src/http/http.module.js';
 import { PrismaModule } from '../src/prisma/prisma.module.js';
@@ -118,7 +119,7 @@ async function createApp(fail = false): Promise<TestApp> {
     .useValue({ $queryRaw: async () => [{ '?column?': 1 }] })
     .compile();
 
-  const app = moduleRef.createNestApplication();
+  const app = moduleRef.createNestApplication(createCanonicalExpressAdapter());
   await app.init();
   await app.listen(0, '127.0.0.1');
   const address = app.getHttpServer().address() as AddressInfo;

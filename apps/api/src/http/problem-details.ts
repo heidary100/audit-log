@@ -96,6 +96,11 @@ export function internalError(): ProblemDetailsException {
   });
 }
 
+/**
+ * Presentation-only check for the canonical lowercase `/v1` route family.
+ * Never use this to decide whether a handler is public: authentication and
+ * authorization use explicit `@Public()` metadata and are default-deny.
+ */
 export function isV1Path(methodPath: string | undefined): boolean {
   if (methodPath === undefined) {
     return false;
