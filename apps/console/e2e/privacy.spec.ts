@@ -184,6 +184,7 @@ test('the post-logout return target is the bare console origin', async ({
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({
     timeout: 20_000,
   });
+  await page.waitForURL(`${CONSOLE_ORIGIN}/`, { timeout: 20_000 });
   expect(page.url()).toBe(`${CONSOLE_ORIGIN}/`);
 
   expect(logoutBody).not.toBeNull();

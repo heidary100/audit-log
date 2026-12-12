@@ -3,13 +3,11 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 // Integration tests use the real project PostgreSQL URLs from the repository
-// root .env; the unit-test config deliberately uses CI placeholders.
+// root .env; the unit-test config deliberately uses CI placeholders. The
+// operator file wins over the runtime `.env`; the legacy per-app `apps/api/.env`
+// is intentionally ignored.
 loadEnv({
-  path: [
-    resolve(process.cwd(), '../../.env.operator'),
-    resolve(process.cwd(), '../../.env'),
-    resolve(process.cwd(), '.env'),
-  ],
+  path: [resolve(process.cwd(), '../../.env.operator'), resolve(process.cwd(), '../../.env')],
   quiet: true,
 });
 

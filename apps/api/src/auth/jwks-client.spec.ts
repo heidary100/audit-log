@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { exportJWK, generateKeyPair, type JSONWebKeySet } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { INTERNAL_COMPOSE_JWKS_URI } from '../config/development-endpoint-allowlist.js';
 import { AuthenticationUnavailableError } from './errors.js';
 import { JWKS_REFRESH_COOLDOWN_MS, OidcJwksClient } from './jwks-client.js';
 
@@ -326,5 +327,137 @@ describe('OidcJwksClient', () => {
       allowInsecureHttp: false,
     });
     await expect(client.getKeySet()).rejects.toThrow(/explicit JWKS URL is invalid/);
+  });
+
+  it('accepts the exact internal Compose JWKS only with the gated flag', async () => {
+    const fetchFn = vi.fn(
+      async () =>
+        new Response(JSON.stringify(jwks), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    ) as unknown as typeof fetch;
+    const client = new OidcJwksClient({
+      issuer: 'http://127.0.0.1:8180/realms/audit-dev',
+      jwksUri: INTERNAL_COMPOSE_JWKS_URI,
+      timeoutMs: 1_000,
+      cacheMaxAgeSeconds: 300,
+      allowInsecureHttp: false,
+      allowInternalComposeJwks: true,
+      internalComposeJwksUri: INTERNAL_COMPOSE_JWKS_URI,
+      fetchFn,
+    });
+
+    await expect(client.getKeySet()).resolves.toMatchObject({
+      jwksUri: INTERNAL_COMPOSE_JWKS_URI,
+    });
+    expect(fetchFn).toHaveBeenCalledOnce();
+    expect(fetchFn).toHaveBeenCalledWith(INTERNAL_COMPOSE_JWKS_URI, expect.anything());
+  });
+
+  it('rejects the internal Compose JWKS when the flag is absent', async () => {
+    const fetchFn = vi.fn();
+    const client = new OidcJwksClient({
+      issuer: 'http://127.0.0.1:8180/realms/audit-dev',
+      jwksUri: INTERNAL_COMPOSE_JWKS_URI,
+      timeoutMs: 100,
+      cacheMaxAgeSeconds: 300,
+      allowInsecureHttp: false,
+      fetchFn: fetchFn as unknown as typeof fetch,
+    });
+
+    await expect(client.getKeySet()).rejects.toThrow(/must use HTTPS or loopback HTTP/);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('rejects the internal Compose JWKS when no configured internal URI is supplied', async () => {
+    const fetchFn = vi.fn();
+    const client = new OidcJwksClient({
+      issuer: 'http://127.0.0.1:8180/realms/audit-dev',
+      jwksUri: INTERNAL_COMPOSE_JWKS_URI,
+      timeoutMs: 100,
+      cacheMaxAgeSeconds: 300,
+      allowInsecureHttp: false,
+      allowInternalComposeJwks: true,
+      fetchFn: fetchFn as unknown as typeof fetch,
+    });
+
+    await expect(client.getKeySet()).rejects.toThrow(/must use HTTPS or loopback HTTP/);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('rejects the internal Compose JWKS when the configured URI differs', async () => {
+    const fetchFn = vi.fn();
+    const client = new OidcJwksClient({
+      issuer: 'http://127.0.0.1:8180/realms/audit-dev',
+      jwksUri: INTERNAL_COMPOSE_JWKS_URI,
+      timeoutMs: 100,
+      cacheMaxAgeSeconds: 300,
+      allowInsecureHttp: false,
+      allowInternalComposeJwks: true,
+      internalComposeJwksUri: 'http://keycloak:8080/other',
+      fetchFn: fetchFn as unknown as typeof fetch,
+    });
+
+    await expect(client.getKeySet()).rejects.toThrow(/must use HTTPS or loopback HTTP/);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a wrong port', 'http://keycloak:8081/realms/audit-dev/protocol/openid-connect/certs'],
+    ['a loopback host', 'http://127.0.0.1:8080/realms/audit-dev/protocol/openid-connect/certs'],
+    ['a wrong path', 'http://keycloak:8080/realms/audit-dev/protocol/openid-connect/other'],
+    ['an uppercase host', 'http://KEYCLOAK:8080/realms/audit-dev/protocol/openid-connect/certs'],
+    ['a trailing-dot host', 'http://keycloak.:8080/realms/audit-dev/protocol/openid-connect/certs'],
+    ['a traversal path', 'http://keycloak:8080/realms/audit-dev/../audit-dev/protocol/openid-connect/certs'],
+    ['an encoded dot segment', 'http://keycloak:8080/realms/audit-dev/%2e%2e/protocol/openid-connect/certs'],
+    ['an encoded slash', 'http://keycloak:8080/realms%2faudit-dev/protocol/openid-connect/certs'],
+    ['an encoded backslash', 'http://keycloak:8080/realms%5caudit-dev/protocol/openid-connect/certs'],
+    ['a trailing slash', `${INTERNAL_COMPOSE_JWKS_URI}/`],
+    ['a query', `${INTERNAL_COMPOSE_JWKS_URI}?x=1`],
+    ['an empty query delimiter', `${INTERNAL_COMPOSE_JWKS_URI}?`],
+    ['a fragment', `${INTERNAL_COMPOSE_JWKS_URI}#frag`],
+    ['userinfo', 'http://user:pass@keycloak:8080/realms/audit-dev/protocol/openid-connect/certs'],
+    ['an omitted port', 'http://keycloak/realms/audit-dev/protocol/openid-connect/certs'],
+    ['a default HTTP port that parses away', 'http://keycloak:80/realms/audit-dev/protocol/openid-connect/certs'],
+    ['a loopback JWKS', 'http://127.0.0.1:8180/jwks'],
+  ])('rejects the internal exception for %s even when the raw value is configured', async (_label, raw) => {
+    const fetchFn = vi.fn();
+    const client = new OidcJwksClient({
+      issuer: 'http://127.0.0.1:8180/realms/audit-dev',
+      jwksUri: raw,
+      timeoutMs: 100,
+      cacheMaxAgeSeconds: 300,
+      allowInsecureHttp: false,
+      allowInternalComposeJwks: true,
+      internalComposeJwksUri: raw,
+      fetchFn: fetchFn as unknown as typeof fetch,
+    });
+
+    await expect(client.getKeySet()).rejects.toThrow(/must use HTTPS or loopback HTTP/);
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('still accepts HTTPS without the internal exception', async () => {
+    const fetchFn = vi.fn(
+      async () =>
+        new Response(JSON.stringify(jwks), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    ) as unknown as typeof fetch;
+    const client = new OidcJwksClient({
+      issuer: 'https://sso.ops.internal/realms/ops',
+      jwksUri: 'https://sso.ops.internal/jwks',
+      timeoutMs: 1_000,
+      cacheMaxAgeSeconds: 300,
+      allowInsecureHttp: false,
+      allowInternalComposeJwks: false,
+      fetchFn,
+    });
+
+    await expect(client.getKeySet()).resolves.toMatchObject({
+      jwksUri: 'https://sso.ops.internal/jwks',
+    });
   });
 });

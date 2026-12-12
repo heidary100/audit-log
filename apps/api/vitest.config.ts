@@ -26,6 +26,11 @@ export default defineConfig({
       DATABASE_URL: 'postgresql://audit_app:ci-placeholder@127.0.0.1:5433/audit_logs',
       AMQP_CONSUMER_URL: 'amqp://audit-consumer-dev:ci-placeholder@127.0.0.1:5672',
       RABBITMQ_MAX_MESSAGE_SIZE: '1048576',
+      // Keep tests independent of a developer .env that enables the
+      // development-only global audit-read scope. Tests that exercise the
+      // global policy set these values explicitly with `ignoreEnvFile: true`.
+      AUDIT_READ_SCOPE: '',
+      AUDIT_SYNTHETIC_DATA_ONLY: 'false',
       // Deterministic test-only cursor key material (32 zero bytes). Never a
       // development or production secret.
       AUDIT_CURSOR_HMAC_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',

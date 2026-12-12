@@ -1,9 +1,15 @@
 import { ConfigService } from '@nestjs/config';
 import { describe, expect, it } from 'vitest';
 import type { AppEnv } from '../config/env.validation.js';
+import { INTERNAL_COMPOSE_JWKS_URI } from '../config/development-endpoint-allowlist.js';
 import { OidcJwksClient } from './jwks-client.js';
 import { OidcTokenVerifier } from './token-verifier.js';
-import { buildJwksClient, buildTokenVerifier } from './auth.module.js';
+import {
+  buildJwksClient,
+  buildJwksClientOptions,
+  buildTokenVerifier,
+  shouldAllowInternalComposeJwks,
+} from './auth.module.js';
 
 function config(values: Partial<AppEnv>): ConfigService<AppEnv, true> {
   return {
@@ -34,6 +40,48 @@ describe('auth module factories', () => {
     ).toBeInstanceOf(OidcJwksClient);
   });
 
+  it('omits the internal Compose exception when the JWKS URI is absent', () => {
+    const options = buildJwksClientOptions(config(base));
+    expect(options.jwksUri).toBeUndefined();
+    expect(options.allowInternalComposeJwks).toBe(false);
+    expect('internalComposeJwksUri' in options).toBe(false);
+  });
+
+  it('enables the internal Compose exception only with all three gates and a URI', () => {
+    const options = buildJwksClientOptions(
+      config({
+        ...base,
+        NODE_ENV: 'development',
+        AUDIT_READ_SCOPE: 'global',
+        AUDIT_SYNTHETIC_DATA_ONLY: true,
+        KEYCLOAK_JWKS_URI: INTERNAL_COMPOSE_JWKS_URI,
+      }),
+    );
+    expect(options.allowInternalComposeJwks).toBe(true);
+    expect(options.internalComposeJwksUri).toBe(INTERNAL_COMPOSE_JWKS_URI);
+  });
+
+  it.each([
+    ['NODE_ENV=test', { NODE_ENV: 'test' as const }],
+    ['NODE_ENV=production', { NODE_ENV: 'production' as const }],
+    ['a missing global scope', { AUDIT_READ_SCOPE: undefined }],
+    ['a missing synthetic-data attestation', { AUDIT_SYNTHETIC_DATA_ONLY: false }],
+    ['a missing JWKS URI', { KEYCLOAK_JWKS_URI: undefined }],
+  ])('keeps the internal Compose exception disabled with %s', (_label, override) => {
+    const options = buildJwksClientOptions(
+      config({
+        ...base,
+        NODE_ENV: 'development',
+        AUDIT_READ_SCOPE: 'global',
+        AUDIT_SYNTHETIC_DATA_ONLY: true,
+        KEYCLOAK_JWKS_URI: INTERNAL_COMPOSE_JWKS_URI,
+        ...override,
+      }),
+    );
+    expect(options.allowInternalComposeJwks).toBe(false);
+    expect('internalComposeJwksUri' in options).toBe(false);
+  });
+
   it('uses the explicit NODE_ENV to decide whether HTTP is allowed', () => {
     expect(buildJwksClient(config({ ...base, NODE_ENV: 'development' }))).toBeInstanceOf(
       OidcJwksClient,
@@ -46,5 +94,30 @@ describe('auth module factories', () => {
   it('builds a token verifier over the key-set interface', () => {
     const keys = buildJwksClient(config(base));
     expect(buildTokenVerifier(config(base), keys)).toBeInstanceOf(OidcTokenVerifier);
+  });
+});
+
+describe('shouldAllowInternalComposeJwks', () => {
+  const enabledGates = {
+    NODE_ENV: 'development' as const,
+    AUDIT_READ_SCOPE: 'global' as const,
+    AUDIT_SYNTHETIC_DATA_ONLY: true,
+  };
+
+  it('is true only with all gates and a defined URI', () => {
+    expect(shouldAllowInternalComposeJwks(enabledGates, INTERNAL_COMPOSE_JWKS_URI)).toBe(true);
+  });
+
+  it.each([
+    ['NODE_ENV=test', { ...enabledGates, NODE_ENV: 'test' as const }],
+    ['NODE_ENV=production', { ...enabledGates, NODE_ENV: 'production' as const }],
+    ['no global scope', { ...enabledGates, AUDIT_READ_SCOPE: undefined }],
+    ['no synthetic-data attestation', { ...enabledGates, AUDIT_SYNTHETIC_DATA_ONLY: false }],
+  ])('is false with %s', (_label, gates) => {
+    expect(shouldAllowInternalComposeJwks(gates, INTERNAL_COMPOSE_JWKS_URI)).toBe(false);
+  });
+
+  it('is false when the JWKS URI is absent', () => {
+    expect(shouldAllowInternalComposeJwks(enabledGates, undefined)).toBe(false);
   });
 });

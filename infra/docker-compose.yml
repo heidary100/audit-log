@@ -3,11 +3,54 @@
 # Own network, own volumes, own credentials: NEVER shared with the unrelated local
 # containers (other-postgres, other-redis, ...). All ports bind to loopback only.
 #
-# Credentials come from the repository root `.env` (copy `.env.example`); the
-# inline defaults below are development-only and are used when a variable is
-# unset. See infra/README.md.
+# Operator credentials (Compose database bootstrap, RabbitMQ administrator,
+# Keycloak bootstrap and Grafana administrator) come from `.env.operator`
+# (copy `.env.operator.example`); runtime values come from the repository-root
+# `.env` (copy `.env.example`). PostgreSQL and RabbitMQ keep inline
+# development-only defaults, so those services still start without operator
+# values. The Keycloak bootstrap administrator is mandatory from
+# `.env.operator` and has no inline fallback. See infra/README.md.
 
 name: audit-infra
+
+# Task 7.1/design §3: shared targeted development source mounts for the API and
+# the consumer (both run the API image). The list deliberately mounts each
+# production source directory/file instead of all of `apps/api/src`. It
+# intentionally excludes `apps/api/src/generated` (and the test-only
+# `main.spec.ts`): the Prisma client is generated into the image at build time
+# (apps/api/Dockerfile) and `.dockerignore` excludes the host-generated tree,
+# so a whole-`src` bind would hide the image-built client on a clean checkout.
+# With these granular mounts the image-generated client stays visible and a
+# clean checkout needs no host-side `prisma generate`; generator or schema
+# changes still require rebuilding the API image. Every other source edit stays
+# live. Never mount the repository root, `apps/api`, `apps/api/src`, `/app`,
+# `node_modules` or workspace metadata here.
+x-api-source-mounts: &api-source-mounts
+  - ../apps/api/src/amqp:/app/apps/api/src/amqp
+  - ../apps/api/src/auth:/app/apps/api/src/auth
+  - ../apps/api/src/broker:/app/apps/api/src/broker
+  - ../apps/api/src/canonicalization:/app/apps/api/src/canonicalization
+  - ../apps/api/src/common:/app/apps/api/src/common
+  - ../apps/api/src/config:/app/apps/api/src/config
+  - ../apps/api/src/health:/app/apps/api/src/health
+  - ../apps/api/src/http:/app/apps/api/src/http
+  - ../apps/api/src/ingestion:/app/apps/api/src/ingestion
+  - ../apps/api/src/keycloak-admin:/app/apps/api/src/keycloak-admin
+  - ../apps/api/src/metrics:/app/apps/api/src/metrics
+  - ../apps/api/src/observability:/app/apps/api/src/observability
+  - ../apps/api/src/persistence:/app/apps/api/src/persistence
+  - ../apps/api/src/prisma:/app/apps/api/src/prisma
+  - ../apps/api/src/producer:/app/apps/api/src/producer
+  - ../apps/api/src/query:/app/apps/api/src/query
+  - ../apps/api/src/redaction:/app/apps/api/src/redaction
+  - ../apps/api/src/rejection:/app/apps/api/src/rejection
+  - ../apps/api/src/time:/app/apps/api/src/time
+  - ../apps/api/src/validation:/app/apps/api/src/validation
+  - ../apps/api/src/app.module.ts:/app/apps/api/src/app.module.ts
+  - ../apps/api/src/main.ts:/app/apps/api/src/main.ts
+  - ../apps/api/scripts:/app/apps/api/scripts
+  - ../config:/app/config:ro
+  - ../docs/schemas/event.v1.schema.json:/app/docs/schemas/event.v1.schema.json:ro
 
 services:
   postgres:
@@ -68,8 +111,10 @@ services:
       - --http-port=8080
     environment:
       # Development-only bootstrap administrator (operator/test environment).
-      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME:-audit-dev-admin}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD:-audit_dev_admin_password}
+      # Mandatory from `.env.operator`: Compose fails closed when either
+      # variable is absent instead of falling back to a committed value.
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME:?KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME is required}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD:?KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD is required}
       # The API validates this exact issuer; the port is the loopback host port.
       KC_HOSTNAME: http://127.0.0.1:8180
       KC_HEALTH_ENABLED: "true"
@@ -77,7 +122,12 @@ services:
     ports:
       - "127.0.0.1:8180:8080"
     volumes:
-      # Checked-in synthetic development realm; imported on first start.
+      # D1 (tasks 3.2/3.6): persisted Keycloak data migrated from the
+      # container writable layer into the project-owned named volume.
+      - keycloak-data:/opt/keycloak/data
+      # Checked-in synthetic development realm; imported on first start. The
+      # file is also retained inside the data volume; this read-only bind
+      # overlays the same fixture path for the running container.
       - ./keycloak/audit-dev-realm.json:/opt/keycloak/data/import/audit-dev-realm.json:ro
     healthcheck:
       test:
@@ -93,9 +143,214 @@ services:
     networks:
       - audit-net
 
+  # Task-3.1/3.3/3.4 Compose topology: service names, images, loopback-published
+  # ports, `audit-net` membership, container names, healthchecks, restart
+  # policies, partial dependency metadata and Compose internal URL/bind
+  # overrides. These entries do not claim runtime readiness: API/consumer
+  # healthcheck success depends on the health endpoints and bind hosts
+  # (tasks 3.4/6.4), and full initialization gates
+  # (db-bootstrap/migrate/broker-bootstrap/keycloak-config) belong to task 6.1.
+  # Host loopback defaults stay in `.env`; the API/consumer `environment`
+  # blocks below are Compose-internal overrides only. Additional data volumes,
+  # observability provisioning and remaining runtime/operator verification
+  # remain owned by tasks (3.2, 5.2, 5.3, 6.1, 6.4, 8.1/8.3, 9.2); targeted
+  # development source mounts are defined per service for task 7.1.
+  #
+  # No Compose `logging` driver override is defined here: no logging policy has
+  # been approved, so the Docker default remains in effect.
+  api:
+    image: audit-api-dev:ffdd73c7f9b2
+    container_name: audit-api
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+      target: dev
+    # Runtime-only env file: the optional repository-root `.env` (host loopback
+    # defaults live there). Operator values are NEVER loaded into this service.
+    env_file:
+      - path: ../.env
+        required: false
+    # Compose-internal/browser-facing overrides. `environment` wins over
+    # `env_file`, so containers use service DNS names instead of host loopback.
+    environment:
+      DATABASE_URL: ${COMPOSE_DATABASE_URL:?COMPOSE_DATABASE_URL is required}
+      AMQP_CONSUMER_URL: ${COMPOSE_AMQP_CONSUMER_URL:?COMPOSE_AMQP_CONSUMER_URL is required}
+      HOST: "0.0.0.0"
+      KEYCLOAK_ISSUER_URL: http://127.0.0.1:8180/realms/audit-dev
+      # Exact internal Compose endpoint (task 5.2). The API startup assertion
+      # rejects a missing or non-exact JWKS for this endpoint profile.
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/audit-dev/protocol/openid-connect/certs
+    ports:
+      - "127.0.0.1:3100:3100"
+    # Task 7.1/design §3: shared granular source mounts (see the
+    # `x-api-source-mounts` anchor above). `apps/api/src/generated` is
+    # intentionally not mounted, so the image-generated Prisma client remains
+    # visible on a clean checkout; never replace this with a whole-`src` mount.
+    volumes: *api-source-mounts
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - audit-net
+
+  consumer:
+    image: audit-api-dev:ffdd73c7f9b2
+    container_name: audit-consumer
+    command: ["pnpm", "-C", "apps/api", "consumer:start"]
+    # Runtime-only env file: the same optional `.env` as the API. Operator
+    # values are NEVER loaded into the consumer.
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      DATABASE_URL: ${COMPOSE_DATABASE_URL:?COMPOSE_DATABASE_URL is required}
+      AMQP_CONSUMER_URL: ${COMPOSE_AMQP_CONSUMER_URL:?COMPOSE_AMQP_CONSUMER_URL is required}
+      CONSUMER_METRICS_HOST: "0.0.0.0"
+      # Development capacity override for a preserved rejection store. The
+      # default remains the configured/applied 1000-row budget; an operator may
+      # raise it explicitly without deleting existing rejection evidence.
+      REJECTION_STORE_MAX_ROWS: ${CONSUMER_REJECTION_STORE_MAX_ROWS:-1000}
+      # The consumer shares the runtime schema and its global development
+      # endpoint policy requires the same exact issuer/JWKS profile as the API,
+      # even though ingestion itself has no Keycloak dependency. The issuer
+      # remains browser-facing; only JWKS retrieval uses service DNS.
+      KEYCLOAK_ISSUER_URL: http://127.0.0.1:8180/realms/audit-dev
+      # Same exact internal endpoint; the consumer startup assertion rejects a
+      # missing or non-exact JWKS for this endpoint profile.
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/audit-dev/protocol/openid-connect/certs
+    ports:
+      - "127.0.0.1:3101:3101"
+    # Task 7.1/design §3: the consumer shares the API image, so it uses the
+    # same shared granular mounts. `apps/api/src/generated` stays image-provided
+    # (never mounted) and no whole-tree/node_modules mount is added.
+    volumes: *api-source-mounts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3101/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - audit-net
+
+  console:
+    image: audit-console-dev:ffdd73c7f9b2
+    container_name: audit-console
+    build:
+      context: ..
+      dockerfile: apps/console/Dockerfile
+      target: dev
+    # Browser-facing dev-server values only. No env_file: the console never
+    # receives the runtime `.env` or any operator credential.
+    environment:
+      DEV_SERVER_HOST: "0.0.0.0"
+      DEV_API_PROXY_TARGET: http://api:3100
+      VITE_KEYCLOAK_URL: http://127.0.0.1:8180
+      VITE_KEYCLOAK_REALM: audit-dev
+      VITE_KEYCLOAK_CLIENT_ID: audit-console
+      VITE_AUTH_DISABLED: "false"
+    ports:
+      - "127.0.0.1:5174:5174"
+    # Task 7.1/design §3: targeted Vite source/config mounts for HMR. Only
+    # these files/directories are mounted; the repository root, `apps/console`,
+    # `/app` and `node_modules` are deliberately not mounted, so installed
+    # dependencies and workspace links from the image stay visible.
+    volumes:
+      - ../apps/console/src:/app/apps/console/src
+      - ../apps/console/public:/app/apps/console/public
+      - ../apps/console/index.html:/app/apps/console/index.html
+      - ../apps/console/vite.config.ts:/app/apps/console/vite.config.ts
+      - ../apps/console/tsconfig.json:/app/apps/console/tsconfig.json
+      - ../apps/console/tsconfig.e2e.json:/app/apps/console/tsconfig.e2e.json
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5174/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - audit-net
+
+  prometheus:
+    image: quay.io/prometheus/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
+    container_name: audit-prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      # Prometheus/Grafana persistence only. The image declares /prometheus as
+      # its data path; the named volume prevents an anonymous volume.
+      - prometheus-data:/prometheus
+      # Project scrape jobs and development alert rules.
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/audit-alerts.yml:/etc/prometheus/audit-alerts.yml:ro
+    healthcheck:
+      test: ["CMD", "/bin/promtool", "check", "ready", "--url=http://127.0.0.1:9090"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - audit-net
+
+  grafana:
+    image: audit-grafana-dev:ffdd73c7f9b2
+    container_name: audit-grafana
+    build:
+      context: ..
+      dockerfile: infra/grafana/Dockerfile
+    # Grafana-only mapping from the operator file. `.env.operator` is a Compose
+    # interpolation source, not a wholesale service env_file; the API, consumer
+    # and console never receive these operator credentials.
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?GRAFANA_ADMIN_USER is required}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      # Grafana persistence only (image GF_PATHS_DATA=/var/lib/grafana).
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - audit-net
+
 volumes:
+  # Existing PostgreSQL/RabbitMQ volumes stay authoritative: keys and explicit
+  # Docker names are unchanged.
   audit-postgres-data:
   audit-rabbitmq-data:
+  # D1 (tasks 3.2/3.6): Keycloak data migrated from the container writable
+  # layer. The explicit Docker name matches the accepted project-prefixed
+  # volume name; never remove this volume without separate owner approval.
+  keycloak-data:
+    name: audit-infra_keycloak-data
+  prometheus-data:
+    name: audit-infra_prometheus-data
+  grafana-data:
+    name: audit-infra_grafana-data
 
 networks:
   audit-net:

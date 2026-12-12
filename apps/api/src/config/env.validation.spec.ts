@@ -12,6 +12,7 @@ import {
   assertExplicitProductionSettings,
   PRODUCTION_SECURITY_NUMERIC_KEYS,
 } from '../auth/oidc-config-guards.js';
+import { INTERNAL_COMPOSE_JWKS_URI } from './development-endpoint-allowlist.js';
 
 const runtimeEnvExample = readFileSync(resolve(process.cwd(), '../../.env.example'), 'utf8');
 const operatorEnvExample = readFileSync(
@@ -35,6 +36,17 @@ function without(config: Record<string, unknown>, key: string): Record<string, u
   const copy = { ...config };
   delete copy[key];
   return copy;
+}
+
+function composeRuntimeConfig(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    ...fullConfig(),
+    DATABASE_URL: 'postgresql://audit_app:app_password@postgres:5432/audit_logs?schema=public',
+    AMQP_CONSUMER_URL: 'amqp://audit-consumer-dev:consumer_password@rabbitmq:5672/',
+    ...overrides,
+  };
 }
 
 function productionConfig(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -77,12 +89,15 @@ describe('validateEnv', () => {
 
     expect(env).toMatchObject<Partial<AppEnv>>({
       PORT: 3100,
+      HOST: '127.0.0.1',
       NODE_ENV: 'development',
       DATABASE_URL: 'postgresql://audit_app:app_password@127.0.0.1:5433/audit_logs',
       AMQP_CONSUMER_URL: 'amqp://audit-consumer-dev:consumer_password@127.0.0.1:5672',
       AMQP_PREFETCH: 10,
       AMQP_RECONNECT_INITIAL_MS: 1000,
       AMQP_RECONNECT_MAX_MS: 30000,
+      CONSUMER_METRICS_HOST: '127.0.0.1',
+      CONSUMER_METRICS_PORT: 3101,
       RABBITMQ_EVENT_EXCHANGE: 'audit.events',
       RABBITMQ_EVENT_QUEUE: 'audit.events.ingest',
       RABBITMQ_ROUTING_KEY: 'audit.event.v1',
@@ -143,6 +158,27 @@ describe('validateEnv', () => {
     }
   });
 
+  it('declares exactly the approved operator/test-only keys in order', () => {
+    expect(RUNTIME_OPERATOR_ONLY_KEYS).toEqual([
+      'POSTGRES_USER',
+      'POSTGRES_PASSWORD',
+      'POSTGRES_DB',
+      'RABBITMQ_DEFAULT_USER',
+      'RABBITMQ_DEFAULT_PASS',
+      'AMQP_BOOTSTRAP_URL',
+      'RABBITMQ_MANAGEMENT_URL',
+      'AMQP_PRODUCER_URL',
+      'DATABASE_MIGRATION_URL',
+      'DATABASE_BOOTSTRAP_URL',
+      'KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME',
+      'KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD',
+      'KEYCLOAK_CONFIG_ADMIN_USERNAME',
+      'KEYCLOAK_CONFIG_ADMIN_PASSWORD',
+      'GRAFANA_ADMIN_USER',
+      'GRAFANA_ADMIN_PASSWORD',
+    ]);
+  });
+
   it('ignores every operator/test-only credential rather than reading it', () => {
     const config = fullConfig();
     for (const key of RUNTIME_OPERATOR_ONLY_KEYS) {
@@ -189,6 +225,83 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...fullConfig(), PORT: port })).toThrow(
       /PORT must be an integer between 1 and 65535/,
     );
+  });
+
+  describe('bind hosts and consumer metrics port', () => {
+    it('defaults both bind hosts to loopback and the consumer port to 3101', () => {
+      const env = validateEnv(fullConfig());
+      expect(env.HOST).toBe('127.0.0.1');
+      expect(env.CONSUMER_METRICS_HOST).toBe('127.0.0.1');
+      expect(env.CONSUMER_METRICS_PORT).toBe(3101);
+    });
+
+    it('treats empty host and port values as unset defaults', () => {
+      const env = validateEnv({
+        ...fullConfig(),
+        HOST: '',
+        CONSUMER_METRICS_HOST: '',
+        CONSUMER_METRICS_PORT: '',
+      });
+      expect(env.HOST).toBe('127.0.0.1');
+      expect(env.CONSUMER_METRICS_HOST).toBe('127.0.0.1');
+      expect(env.CONSUMER_METRICS_PORT).toBe(3101);
+    });
+
+    it.each(['127.0.0.1', '0.0.0.0'])('accepts the bind host %s for both listeners', (host) => {
+      const env = validateEnv({
+        ...fullConfig(),
+        HOST: host,
+        CONSUMER_METRICS_HOST: host,
+      });
+      expect(env.HOST).toBe(host);
+      expect(env.CONSUMER_METRICS_HOST).toBe(host);
+    });
+
+    it.each([
+      ['a floating hostname', 'localhost'],
+      ['another loopback address', '127.0.0.2'],
+      ['a wildcard with a port suffix', '0.0.0.0:3100'],
+      ['surrounding whitespace', ' 127.0.0.1 '],
+      ['a private address', '10.0.0.1'],
+      ['an IPv6 address', '::'],
+      ['a non-string value', 42],
+    ])('rejects HOST with %s using a sanitized error', (_label, host) => {
+      expect(() => validateEnv({ ...fullConfig(), HOST: host })).toThrow(
+        'Invalid environment: HOST must be exactly 127.0.0.1 or 0.0.0.0',
+      );
+    });
+
+    it.each([
+      ['a floating hostname', 'localhost'],
+      ['another loopback address', '127.0.0.2'],
+      ['a wildcard with a port suffix', '0.0.0.0:3101'],
+      ['surrounding whitespace', '0.0.0.0 '],
+      ['a non-string value', 42],
+    ])(
+      'rejects CONSUMER_METRICS_HOST with %s using a sanitized error',
+      (_label, host) => {
+        expect(() => validateEnv({ ...fullConfig(), CONSUMER_METRICS_HOST: host })).toThrow(
+          'Invalid environment: CONSUMER_METRICS_HOST must be exactly 127.0.0.1 or 0.0.0.0',
+        );
+      },
+    );
+
+    it.each(['1', '65535'])('accepts CONSUMER_METRICS_PORT at the boundary %s', (port) => {
+      expect(validateEnv({ ...fullConfig(), CONSUMER_METRICS_PORT: port })['CONSUMER_METRICS_PORT']).toBe(
+        Number(port),
+      );
+    });
+
+    it.each([
+      ['zero', '0'],
+      ['too large', '65536'],
+      ['a fraction', '1.5'],
+      ['text', 'many'],
+    ])('rejects CONSUMER_METRICS_PORT %s', (_label, port) => {
+      expect(() => validateEnv({ ...fullConfig(), CONSUMER_METRICS_PORT: port })).toThrow(
+        /CONSUMER_METRICS_PORT must be an integer between 1 and 65535/,
+      );
+    });
   });
 
   it('requires an explicit NODE_ENV (unset or empty fails closed)', () => {
@@ -735,5 +848,74 @@ describe('validateEnv', () => {
     it('does not require explicit production numerics outside production', () => {
       expect(() => assertExplicitProductionSettings({}, 'development')).not.toThrow();
     });
+  });
+});
+
+describe('Compose runtime JWKS startup assertion (task 5.2)', () => {
+  it.each([
+    ['an unset', undefined],
+    ['an empty', ''],
+  ])(
+    'rejects a Compose start with %s KEYCLOAK_JWKS_URI even when AUDIT_READ_SCOPE is unset',
+    (_label, jwksUri) => {
+      const config = composeRuntimeConfig({ KEYCLOAK_JWKS_URI: jwksUri });
+      expect(config['AUDIT_READ_SCOPE']).toBeUndefined();
+      expect(() => validateEnv(config)).toThrow(
+        /KEYCLOAK_JWKS_URI is required for the Compose development profile; discovery inside the API container is prohibited/,
+      );
+    },
+  );
+
+  it('rejects a missing Compose JWKS when AUDIT_READ_SCOPE is an empty string', () => {
+    expect(() => validateEnv(composeRuntimeConfig({ AUDIT_READ_SCOPE: '' }))).toThrow(
+      /KEYCLOAK_JWKS_URI is required for the Compose development profile/,
+    );
+  });
+
+  it('rejects a missing Compose JWKS before the global audit-read policy, regardless of scope', () => {
+    expect(() =>
+      validateEnv({
+        ...composeRuntimeConfig(),
+        AUDIT_READ_SCOPE: 'global',
+        AUDIT_SYNTHETIC_DATA_ONLY: 'true',
+      }),
+    ).toThrow(/KEYCLOAK_JWKS_URI is required for the Compose development profile/);
+  });
+
+  it('does not echo Compose credentials or endpoints in a missing-JWKS error', () => {
+    try {
+      validateEnv(composeRuntimeConfig());
+      throw new Error('expected rejection');
+    } catch (error) {
+      const message = (error as Error).message;
+      expect(message).toMatch(/KEYCLOAK_JWKS_URI is required/);
+      expect(message).not.toContain('app_password');
+      expect(message).not.toContain('consumer_password');
+      expect(message).not.toContain('postgres:5432');
+      expect(message).not.toContain('rabbitmq:5672');
+    }
+  });
+
+  it('accepts the exact internal Compose JWKS', () => {
+    const env = validateEnv(
+      composeRuntimeConfig({ KEYCLOAK_JWKS_URI: INTERNAL_COMPOSE_JWKS_URI }),
+    );
+    expect(env.KEYCLOAK_JWKS_URI).toBe(INTERNAL_COMPOSE_JWKS_URI);
+  });
+
+  it('rejects a non-exact JWKS for the Compose endpoint profile', () => {
+    expect(() =>
+      validateEnv(composeRuntimeConfig({ KEYCLOAK_JWKS_URI: 'http://127.0.0.1:8180/jwks' })),
+    ).toThrow(/KEYCLOAK_JWKS_URI must be the exact internal Compose JWKS endpoint/);
+  });
+
+  it('keeps host development discovery when KEYCLOAK_JWKS_URI is undefined', () => {
+    const env = validateEnv(fullConfig());
+    expect(env.KEYCLOAK_JWKS_URI).toBeUndefined();
+  });
+
+  it('does not apply the Compose assertion outside NODE_ENV=development', () => {
+    const env = validateEnv({ ...composeRuntimeConfig(), NODE_ENV: 'test' });
+    expect(env.KEYCLOAK_JWKS_URI).toBeUndefined();
   });
 });

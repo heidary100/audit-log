@@ -3,7 +3,6 @@
  * validation, redaction, persistence and pause state all live in src.
  */
 import { config as loadEnv } from 'dotenv';
-import { createServer } from 'node:http';
 import { Pool } from 'pg';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,12 +10,15 @@ import { createAmqplibConsumerAdapter } from '../src/amqp/amqplib-consumer-adapt
 import { SystemClock, SystemSleeper } from '../src/common/clock.js';
 import { validateEnv } from '../src/config/env.validation.js';
 import { assertRuntimeTransactionTimeout } from '../src/config/transaction-timeout.js';
+import {
+  createConsumerHealthServer,
+  type ConsumerHealthServer,
+} from '../src/health/consumer-health-server.js';
 import { prepareAcceptedEvent } from '../src/ingestion/accepted-event.js';
 import { IngestionConsumer } from '../src/ingestion/consumer.js';
 import { MessageProcessor } from '../src/ingestion/message-processor.js';
 import { loadProducerRegistry } from '../src/ingestion/producer-registry.js';
 import { PrometheusIngestMetrics } from '../src/metrics/ingest-metrics.js';
-import { metricsRegistry } from '../src/metrics/metrics.registry.js';
 import { NestSafeLogger } from '../src/observability/safe-logger.js';
 import { insertAcceptedEvent } from '../src/persistence/event-repository.js';
 import type { Queryable } from '../src/persistence/queryable.js';
@@ -28,8 +30,11 @@ import { classifyDelivery } from '../src/validation/delivery-classifier.js';
 import { loadEventSchema } from '../src/validation/event-schema.js';
 
 const appDir = dirname(fileURLToPath(import.meta.url));
+// Runtime consumer configuration only: the repository-root `.env` is the
+// documented source. The legacy `apps/api/.env` is intentionally ignored, and
+// operator credentials (`.env.operator`) are never loaded here.
 loadEnv({
-  path: [resolve(appDir, '../../../.env'), resolve(appDir, '../.env')],
+  path: resolve(appDir, '../../../.env'),
   quiet: true,
 });
 
@@ -39,7 +44,8 @@ async function main(): Promise<void> {
   const db = pool as unknown as Queryable;
   let poolClosed = false;
   let reseedTimer: ReturnType<typeof setInterval> | undefined;
-  let metricsServer: ReturnType<typeof createServer> | undefined;
+  let healthServer: ConsumerHealthServer | undefined;
+  let initialized = false;
   let consumer: IngestionConsumer | undefined;
 
   const closePoolOnce = async (): Promise<void> => {
@@ -151,19 +157,16 @@ async function main(): Promise<void> {
     });
 
     await consumer.start();
-    const metricsPort = Number(process.env['CONSUMER_METRICS_PORT'] ?? '3101');
-    metricsServer = createServer(async (request, response) => {
-      if (request.url !== '/metrics') {
-        response.statusCode = 404;
-        response.end('not found');
-        return;
-      }
-      response.setHeader('Content-Type', metricsRegistry.contentType);
-      response.end(await metricsRegistry.metrics());
+    initialized = true;
+    healthServer = createConsumerHealthServer({
+      host: runtime.CONSUMER_METRICS_HOST,
+      port: runtime.CONSUMER_METRICS_PORT,
+      database: db,
+      isInitialized: () => initialized,
     });
-    metricsServer.listen(metricsPort, '127.0.0.1');
+    await healthServer.start();
     process.stdout.write(
-      `Ingestion consumer started; metrics http://127.0.0.1:${metricsPort}/metrics\n`,
+      `Ingestion consumer started; health http://${runtime.CONSUMER_METRICS_HOST}:${runtime.CONSUMER_METRICS_PORT}/health/live; metrics http://${runtime.CONSUMER_METRICS_HOST}:${runtime.CONSUMER_METRICS_PORT}/metrics\n`,
     );
 
     let shuttingDown = false;
@@ -175,7 +178,7 @@ async function main(): Promise<void> {
       if (reseedTimer !== undefined) {
         clearInterval(reseedTimer);
       }
-      metricsServer?.close();
+      await healthServer?.close();
       await consumer?.stop();
       await closePoolOnce();
       process.stdout.write('Ingestion consumer stopped\n');
@@ -188,7 +191,7 @@ async function main(): Promise<void> {
     if (reseedTimer !== undefined) {
       clearInterval(reseedTimer);
     }
-    metricsServer?.close();
+    await healthServer?.close().catch(() => undefined);
     await consumer?.stop().catch(() => undefined);
     await closePoolOnce().catch(() => undefined);
     throw error;

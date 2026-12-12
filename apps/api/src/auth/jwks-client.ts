@@ -1,5 +1,6 @@
 import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from 'jose';
 import { SystemClock, type Clock } from '../common/clock.js';
+import { isExactInternalComposeJwksUri } from '../config/development-endpoint-allowlist.js';
 import { isLoopbackHost } from './audit-read-access-policy.js';
 import { AuthenticationUnavailableError } from './errors.js';
 
@@ -13,6 +14,13 @@ export interface JwksClientOptions {
   readonly cacheMaxAgeSeconds: number;
   /** Development/test may use a loopback HTTP issuer/JWKS. */
   readonly allowInsecureHttp: boolean;
+  /**
+   * Development-only exception for the exact internal Compose JWKS endpoint.
+   * The flag is set only under the three M5 gates; the URI must match both
+   * the configured value and the code-defined exact endpoint.
+   */
+  readonly allowInternalComposeJwks?: boolean;
+  readonly internalComposeJwksUri?: string;
   readonly fetchFn?: typeof fetch;
   readonly clock?: Clock;
 }
@@ -135,6 +143,14 @@ export class OidcJwksClient {
       return;
     }
     if (this.options.allowInsecureHttp && url.protocol === 'http:' && isLoopbackHost(url.hostname)) {
+      return;
+    }
+    if (
+      this.options.allowInternalComposeJwks === true &&
+      this.options.internalComposeJwksUri !== undefined &&
+      raw === this.options.internalComposeJwksUri &&
+      isExactInternalComposeJwksUri(raw)
+    ) {
       return;
     }
     throw new AuthenticationUnavailableError(`The ${label} URL must use HTTPS or loopback HTTP.`);

@@ -6,15 +6,11 @@ import { selectPrismaDatasourceUrl } from './src/config/prisma-url.js';
 
 // Resolve env files from this file's location, never from the process CWD, so
 // the Prisma CLI works both from apps/api and from the repository root. The
-// repository-root .env is the documented source; apps/api/.env is only a
-// legacy per-app fallback and is not required.
+// operator file wins over the repository-root runtime `.env`; the legacy
+// per-app `apps/api/.env` is intentionally ignored.
 const appDir = dirname(fileURLToPath(import.meta.url));
 loadEnv({
-  path: [
-    resolve(appDir, '../../.env.operator'),
-    resolve(appDir, '../../.env'),
-    resolve(appDir, '.env'),
-  ],
+  path: [resolve(appDir, '../../.env.operator'), resolve(appDir, '../../.env')],
   quiet: true,
 });
 

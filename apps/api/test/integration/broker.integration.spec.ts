@@ -310,9 +310,11 @@ describe.skipIf(!integrationEnabled)('real RabbitMQ accounts, topology and produ
       await missing.model.close().catch(() => undefined);
     }
 
+    const producer = new URL(producerUrl());
+    const unknownPort = producer.port === '' ? '5672' : producer.port;
     const unknownUrl = `amqp://${encodeURIComponent(unknownUser)}:${encodeURIComponent(
       unknownPassword,
-    )}@127.0.0.1:5672`;
+    )}@${producer.hostname}:${unknownPort}`;
     const unknown = await connectConfirm(unknownUrl);
     try {
       await unknown.channel.publish('audit.events', `${routingKey}.unknown`, Buffer.from('{}'), {
@@ -467,7 +469,13 @@ describe.skipIf(!integrationEnabled)('real RabbitMQ accounts, topology and produ
   it('enforces the broker 1 MiB maximum and the application 65,536-byte limit', async () => {
     const diagnostics = execFileSync(
       'docker',
-      ['exec', 'audit-rabbitmq', 'rabbitmq-diagnostics', '-q', 'environment'],
+      [
+        'exec',
+        process.env['INTEGRATION_RABBITMQ_CONTAINER'] ?? 'audit-rabbitmq',
+        'rabbitmq-diagnostics',
+        '-q',
+        'environment',
+      ],
       { encoding: 'utf8' },
     );
     expect(diagnostics).toContain('{max_message_size,1048576}');

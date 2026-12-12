@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { resolve } from 'node:path';
 import { validateEnv } from './config/env.validation.js';
 import { HealthModule } from './health/health.module.js';
 import { HttpModule } from './http/http.module.js';
@@ -10,10 +11,11 @@ import { QueryModule } from './query/query.module.js';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      // The repository-root .env is the documented source. `apps/api` is the
-      // process CWD for `nest build` / `pnpm start`; the second path keeps the
-      // same startup working when the process is launched from the root.
-      envFilePath: ['../../.env', '.env'],
+      // The documented API/consumer commands run with CWD `apps/api`, so the
+      // repository-root `.env` is two directories up. The legacy
+      // `apps/api/.env` is intentionally ignored, and operator credentials
+      // (`.env.operator`) are never loaded by the runtime.
+      envFilePath: resolve(process.cwd(), '../../.env'),
       validate: validateEnv,
       cache: true,
     }),

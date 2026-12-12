@@ -38,9 +38,16 @@ export function producerUrl(): string {
 
 export function adminAmqpUrl(): string {
   const operator = brokerConfig();
+  // Derive the AMQP host/port from the configured bootstrap URL so the same
+  // helper works against the host stack (127.0.0.1:5672) and the explicitly
+  // gated isolated `audit-m5-it` stack (rabbitmq:5672 or 127.0.0.1:5673).
+  const bootstrap = new URL(
+    process.env['AMQP_BOOTSTRAP_URL'] ?? 'amqp://audit-bootstrap:p@127.0.0.1:5672',
+  );
+  const port = bootstrap.port === '' ? '5672' : bootstrap.port;
   return `amqp://${encodeURIComponent(operator.adminCredentials.username)}:${encodeURIComponent(
     operator.adminCredentials.password,
-  )}@127.0.0.1:5672`;
+  )}@${bootstrap.hostname}:${port}`;
 }
 
 export function consumerAmqpUrl(): string {

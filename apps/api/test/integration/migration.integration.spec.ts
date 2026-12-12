@@ -40,10 +40,21 @@ describe.skipIf(!integrationEnabled)('migration safety and rollback', () => {
   });
 
   it('refuses non-project databases through the isolation guard', () => {
-    expect(projectDatabaseUrl('postgresql://audit:p@127.0.0.1:5432/audit_logs')).toBeUndefined();
-    expect(projectDatabaseUrl('postgresql://audit:p@127.0.0.1:5433/other')).toBeUndefined();
-    expect(projectDatabaseUrl('postgresql://audit:p@192.0.2.5:5433/audit_logs')).toBeUndefined();
-    expect(projectDatabaseUrl('postgresql://audit:p@127.0.0.1:5433/audit_logs')).toBeDefined();
+    const isolated = process.env['INTEGRATION_ISOLATED_STACK'];
+    if (isolated === '1') {
+      expect(projectDatabaseUrl('postgresql://audit:p@postgres:5432/audit_logs_test')).toBeDefined();
+      expect(projectDatabaseUrl('postgresql://audit:p@127.0.0.1:5433/audit_logs')).toBeUndefined();
+    } else if (isolated === 'host') {
+      expect(
+        projectDatabaseUrl('postgresql://audit:p@127.0.0.1:15433/audit_logs_test'),
+      ).toBeDefined();
+      expect(projectDatabaseUrl('postgresql://audit:p@127.0.0.1:5433/audit_logs')).toBeUndefined();
+    } else {
+      expect(projectDatabaseUrl('postgresql://audit:p@127.0.0.1:5432/audit_logs')).toBeUndefined();
+      expect(projectDatabaseUrl('postgresql://audit:p@127.0.0.1:5433/other')).toBeUndefined();
+      expect(projectDatabaseUrl('postgresql://audit:p@192.0.2.5:5433/audit_logs')).toBeUndefined();
+      expect(projectDatabaseUrl('postgresql://audit:p@127.0.0.1:5433/audit_logs')).toBeDefined();
+    }
   });
 
   it('rolls back a failed migration transaction without dropping existing data', async () => {

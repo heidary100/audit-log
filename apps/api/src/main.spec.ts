@@ -78,8 +78,34 @@ describe('bootstrap (main.ts)', () => {
     expect(mocks.app.enableShutdownHooks).toHaveBeenCalledOnce();
     expect(mocks.app.listen).toHaveBeenCalledOnce();
     expect(mocks.app.listen).toHaveBeenCalledWith(3100, '127.0.0.1');
+    expect(mocks.configGet).toHaveBeenCalledWith('HOST', { infer: true });
     expect(mocks.log).toHaveBeenCalledWith(
       'Admin Audit Logging API listening on http://127.0.0.1:3100',
+      'Bootstrap',
+    );
+  });
+
+  it('uses the configured HOST for listen() and the startup log', async () => {
+    mocks.configGet.mockImplementation((key: string): unknown => {
+      if (key === 'PORT') {
+        return 3100;
+      }
+      if (key === 'HOST') {
+        return '0.0.0.0';
+      }
+      if (key === 'INGEST_VISIBILITY_LAG_SECONDS') {
+        return 30;
+      }
+      if (key === 'INGEST_TRANSACTION_TIMEOUT_MS') {
+        return 25_000;
+      }
+      return undefined;
+    });
+    await bootstrap();
+    expect(mocks.configGet).toHaveBeenCalledWith('HOST', { infer: true });
+    expect(mocks.app.listen).toHaveBeenCalledWith(3100, '0.0.0.0');
+    expect(mocks.log).toHaveBeenCalledWith(
+      'Admin Audit Logging API listening on http://0.0.0.0:3100',
       'Bootstrap',
     );
   });

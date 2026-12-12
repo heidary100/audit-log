@@ -21,6 +21,7 @@
     "db:migrate": "prisma migrate deploy",
     "db:status": "prisma migrate status",
     "broker:bootstrap": "tsx scripts/broker-bootstrap.ts",
+    "keycloak:config": "tsx scripts/keycloak-config.ts",
     "consumer:start": "tsx scripts/consumer.ts",
     "producer:send": "tsx scripts/producer-send.ts",
     "lint": "eslint .",

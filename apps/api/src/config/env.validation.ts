@@ -13,11 +13,24 @@ import {
   assertM3ProductionGuards,
 } from '../auth/oidc-config-guards.js';
 import { validateCursorKeyConfig } from './cursor-key.js';
+import { assertComposeJwksConfigured } from './development-endpoint-allowlist.js';
 import { assertVisibilityHorizon } from './transaction-timeout.js';
 
 export const NODE_ENVS = ['development', 'test', 'production'] as const;
 
 export type NodeEnv = (typeof NODE_ENVS)[number];
+
+/**
+ * Development bind hosts. Loopback is the default; the only other accepted
+ * value is the container bind-all address used explicitly by Compose.
+ * Hostnames, port suffixes and every other address are rejected.
+ */
+export const BIND_HOSTS = ['127.0.0.1', '0.0.0.0'] as const;
+
+export type BindHost = (typeof BIND_HOSTS)[number];
+
+export const DEFAULT_BIND_HOST: BindHost = '127.0.0.1';
+export const DEFAULT_CONSUMER_METRICS_PORT = 3101;
 
 export const KEYCLOAK_ROLE_SOURCES = ['realm', 'client'] as const;
 
@@ -67,6 +80,10 @@ export const RUNTIME_OPERATOR_ONLY_KEYS = [
   'DATABASE_BOOTSTRAP_URL',
   'KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME',
   'KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD',
+  'KEYCLOAK_CONFIG_ADMIN_USERNAME',
+  'KEYCLOAK_CONFIG_ADMIN_PASSWORD',
+  'GRAFANA_ADMIN_USER',
+  'GRAFANA_ADMIN_PASSWORD',
 ] as const;
 
 export const RUNTIME_DATABASE_USER = 'audit_app';
@@ -77,6 +94,7 @@ export const RABBITMQ_MAX_MESSAGE_SIZE = 1_048_576;
 
 export interface AppEnv {
   PORT: number;
+  HOST: BindHost;
   NODE_ENV: NodeEnv;
   DATABASE_URL: string;
 
@@ -84,6 +102,9 @@ export interface AppEnv {
   AMQP_PREFETCH: number;
   AMQP_RECONNECT_INITIAL_MS: number;
   AMQP_RECONNECT_MAX_MS: number;
+
+  CONSUMER_METRICS_HOST: BindHost;
+  CONSUMER_METRICS_PORT: number;
 
   RABBITMQ_EVENT_EXCHANGE: string;
   RABBITMQ_EVENT_QUEUE: string;
@@ -219,6 +240,26 @@ function parseInteger(
     throw new Error(`Invalid environment: ${key} must be ${range} (got ${String(raw)})`);
   }
   return value;
+}
+
+/**
+ * Parse a bind host from the exact development allowlist. The error is
+ * deliberately value-free: an arbitrary host string must not be echoed into
+ * logs, and only the two approved addresses are accepted.
+ */
+function parseBindHost(
+  config: Record<string, unknown>,
+  key: string,
+  defaultValue: BindHost,
+): BindHost {
+  const raw = config[key];
+  if (raw === undefined || raw === '') {
+    return defaultValue;
+  }
+  if (typeof raw !== 'string' || !(BIND_HOSTS as readonly string[]).includes(raw)) {
+    throw new Error(`Invalid environment: ${key} must be exactly 127.0.0.1 or 0.0.0.0`);
+  }
+  return raw as BindHost;
 }
 
 function parseIntegerList(
@@ -508,6 +549,7 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
 
   const env: AppEnv = {
     PORT: port,
+    HOST: parseBindHost(config, 'HOST', DEFAULT_BIND_HOST),
     NODE_ENV: nodeEnv,
 
     DATABASE_URL: parseUrlWithIdentity(
@@ -531,6 +573,17 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
     AMQP_RECONNECT_MAX_MS: parseInteger(config, 'AMQP_RECONNECT_MAX_MS', {
       min: 1,
       defaultValue: 30_000,
+    }),
+
+    CONSUMER_METRICS_HOST: parseBindHost(
+      config,
+      'CONSUMER_METRICS_HOST',
+      DEFAULT_BIND_HOST,
+    ),
+    CONSUMER_METRICS_PORT: parseInteger(config, 'CONSUMER_METRICS_PORT', {
+      min: 1,
+      max: 65535,
+      defaultValue: DEFAULT_CONSUMER_METRICS_PORT,
     }),
 
     RABBITMQ_EVENT_EXCHANGE: optionalString(
@@ -749,6 +802,12 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
     transactionTimeoutMs: env.INGEST_TRANSACTION_TIMEOUT_MS,
   });
   assertM3ProductionGuards(env);
+  assertComposeJwksConfigured({
+    NODE_ENV: env.NODE_ENV,
+    DATABASE_URL: env.DATABASE_URL,
+    AMQP_CONSUMER_URL: env.AMQP_CONSUMER_URL,
+    KEYCLOAK_JWKS_URI: env.KEYCLOAK_JWKS_URI,
+  });
   assertAuditReadAccessPolicy(env);
   assertBackoffRange(
     'AMQP_RECONNECT',

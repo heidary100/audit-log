@@ -10,7 +10,7 @@ import { Prisma } from './generated/prisma/client.js';
 import { PrismaService } from './prisma/prisma.service.js';
 
 const DEFAULT_PORT = 3100;
-const HOST = '127.0.0.1';
+const DEFAULT_HOST = '127.0.0.1';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -23,6 +23,7 @@ async function bootstrap(): Promise<void> {
 
   const config = app.get(ConfigService<AppEnv, true>);
   const port = config.get('PORT', { infer: true }) ?? DEFAULT_PORT;
+  const host = config.get('HOST', { infer: true }) ?? DEFAULT_HOST;
 
   // Startup proof for the visibility horizon (R-09 values are proposed, not
   // decided): the configured lag must strictly exceed the maximum ingestion
@@ -40,8 +41,8 @@ async function bootstrap(): Promise<void> {
       ),
   );
 
-  await app.listen(port, HOST);
-  Logger.log(`Admin Audit Logging API listening on http://${HOST}:${port}`, 'Bootstrap');
+  await app.listen(port, host);
+  Logger.log(`Admin Audit Logging API listening on http://${host}:${port}`, 'Bootstrap');
 }
 
 /**

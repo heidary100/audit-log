@@ -1,0 +1,94 @@
+# Docker build context hygiene (root context, shared by apps/api and
+# apps/console images).
+#
+# Keep everything the development images need: workspace manifests,
+# pnpm-lock.yaml/pnpm-workspace.yaml, config/, docs/schemas/, Prisma schema +
+# migrations + prisma.config.ts, and application source. Exclude version
+# control, dependencies, build/test output, env files, keys, logs and local
+# artifacts so nothing secret or host-specific is baked into an image.
+
+# Version control and local agent/tooling metadata
+.git
+.gitignore
+.npmrc
+.opencode
+.agents
+openspec
+
+# Build definitions are provided to the builder but never copied into images
+# (the placeholder text in the Dockerfile must not appear in the runtime image).
+.dockerignore
+apps/api/Dockerfile
+apps/console/Dockerfile
+# Provenance documentation is not a runtime input.
+infra/IMAGE_PROVENANCE.md
+
+# Dependencies and build/test output
+node_modules
+**/node_modules
+dist
+**/dist
+dist-test
+**/dist-test
+build
+**/build
+coverage
+**/coverage
+*.tsbuildinfo
+**/*.tsbuildinfo
+
+# Test reports, Playwright browser/output data and temp fixtures
+test-results
+**/test-results
+playwright-report
+**/playwright-report
+blob-report
+**/blob-report
+.playwright
+**/.playwright
+apps/console/e2e/.tmp
+.tmp
+**/.tmp
+
+# Environment files: never bake secrets or operator values
+.env*
+**/.env*
+
+# Keys and certificates
+*.pem
+**/*.pem
+*.key
+**/*.key
+*.p12
+**/*.p12
+*.jks
+**/*.jks
+*.crt
+**/*.crt
+
+# Logs and local temporary artifacts
+logs
+**/logs
+*.log
+**/*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+tmp
+**/tmp
+temp
+**/temp
+.cache
+**/.cache
+.DS_Store
+Thumbs.db
+.idea
+.vscode
+*.swp
+*.swo
+*~
+
+# Prisma client is generated inside the image from the schema; never copy the
+# host-generated client.
+apps/api/src/generated

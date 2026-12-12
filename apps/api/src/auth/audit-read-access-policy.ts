@@ -12,6 +12,7 @@
  */
 
 import type { AppEnv } from '../config/env.validation.js';
+import { assertApprovedDevelopmentEndpoints } from '../config/development-endpoint-allowlist.js';
 
 export const LOOPBACK_HOSTS = ['127.0.0.1', '::1', '[::1]', 'localhost'] as const;
 
@@ -55,10 +56,12 @@ export function assertAuditReadAccessPolicy(env: AppEnv): void {
       'Invalid environment: AUDIT_READ_SCOPE=global requires AUDIT_SYNTHETIC_DATA_ONLY=true',
     );
   }
-  assertLoopback(env.DATABASE_URL, 'database');
+  assertApprovedDevelopmentEndpoints({
+    DATABASE_URL: env.DATABASE_URL,
+    AMQP_CONSUMER_URL: env.AMQP_CONSUMER_URL,
+    KEYCLOAK_JWKS_URI: env.KEYCLOAK_JWKS_URI,
+  });
+  // The browser issuer keeps its existing loopback-only rule; the allowlist
+  // never applies to it.
   assertLoopback(env.KEYCLOAK_ISSUER_URL, 'issuer');
-  if (env.KEYCLOAK_JWKS_URI !== undefined) {
-    assertLoopback(env.KEYCLOAK_JWKS_URI, 'explicit JWKS');
-  }
-  assertLoopback(env.AMQP_CONSUMER_URL, 'broker');
 }

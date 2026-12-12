@@ -1,21 +1,62 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AppEnv } from '../config/env.validation.js';
-import { OidcJwksClient } from './jwks-client.js';
+import { OidcJwksClient, type JwksClientOptions } from './jwks-client.js';
 import { OidcTokenVerifier, type TokenVerifierConfig } from './token-verifier.js';
 import { OIDC_JWKS_CLIENT, OIDC_TOKEN_VERIFIER } from './tokens.js';
 
-/** Build the configured OIDC/JWKS client (exported for focused unit tests). */
-export function buildJwksClient(config: ConfigService<AppEnv, true>): OidcJwksClient {
+export interface InternalComposeJwksGates {
+  readonly NODE_ENV: AppEnv['NODE_ENV'];
+  readonly AUDIT_READ_SCOPE: AppEnv['AUDIT_READ_SCOPE'];
+  readonly AUDIT_SYNTHETIC_DATA_ONLY: boolean;
+}
+
+/**
+ * The internal Compose JWKS HTTP exception is enabled only by the same three
+ * gates as the endpoint allowlist, and only when a JWKS URI is configured.
+ */
+export function shouldAllowInternalComposeJwks(
+  gates: InternalComposeJwksGates,
+  jwksUri: string | undefined,
+): jwksUri is string {
+  return (
+    gates.NODE_ENV === 'development' &&
+    gates.AUDIT_READ_SCOPE === 'global' &&
+    gates.AUDIT_SYNTHETIC_DATA_ONLY === true &&
+    jwksUri !== undefined
+  );
+}
+
+/** Build the OIDC/JWKS client options (exported for focused unit tests). */
+export function buildJwksClientOptions(
+  config: ConfigService<AppEnv, true>,
+): JwksClientOptions {
   const nodeEnv = config.get('NODE_ENV', { infer: true });
   const jwksUri = config.get('KEYCLOAK_JWKS_URI', { infer: true });
-  return new OidcJwksClient({
+  const allowInternalComposeJwks = shouldAllowInternalComposeJwks(
+    {
+      NODE_ENV: nodeEnv,
+      AUDIT_READ_SCOPE: config.get('AUDIT_READ_SCOPE', { infer: true }),
+      AUDIT_SYNTHETIC_DATA_ONLY: config.get('AUDIT_SYNTHETIC_DATA_ONLY', { infer: true }),
+    },
+    jwksUri,
+  );
+  const internalComposeJwksUri = allowInternalComposeJwks ? jwksUri : undefined;
+
+  return {
     issuer: config.get('KEYCLOAK_ISSUER_URL', { infer: true }),
     ...(jwksUri === undefined ? {} : { jwksUri }),
     timeoutMs: config.get('KEYCLOAK_HTTP_TIMEOUT_MS', { infer: true }),
     cacheMaxAgeSeconds: config.get('KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS', { infer: true }),
     allowInsecureHttp: nodeEnv === 'development' || nodeEnv === 'test',
-  });
+    allowInternalComposeJwks,
+    ...(internalComposeJwksUri === undefined ? {} : { internalComposeJwksUri }),
+  };
+}
+
+/** Build the configured OIDC/JWKS client (exported for focused unit tests). */
+export function buildJwksClient(config: ConfigService<AppEnv, true>): OidcJwksClient {
+  return new OidcJwksClient(buildJwksClientOptions(config));
 }
 
 /** Build the configured token verifier over the JWKS interface. */

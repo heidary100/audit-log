@@ -11,12 +11,10 @@ import { buildBrokerOperatorConfig } from '../src/broker/config.js';
 import { HttpManagementClient } from '../src/broker/management-client.js';
 
 const appDir = dirname(fileURLToPath(import.meta.url));
+// Operator environment: `.env.operator` wins over the repository-root runtime
+// `.env`. The legacy per-app `apps/api/.env` is intentionally ignored.
 loadEnv({
-  path: [
-    resolve(appDir, '../../../.env.operator'),
-    resolve(appDir, '../../../.env'),
-    resolve(appDir, '../.env'),
-  ],
+  path: [resolve(appDir, '../../../.env.operator'), resolve(appDir, '../../../.env')],
   quiet: true,
 });
 

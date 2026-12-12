@@ -34,8 +34,10 @@ import { adminAmqpUrl } from './broker-helpers.js';
 import { appPool, queryable, uuid } from './helpers.js';
 import { assertProjectContainer } from './isolation.js';
 
-const POSTGRES_CONTAINER = 'audit-postgres';
-const BROKER_CONTAINER = 'audit-rabbitmq';
+const POSTGRES_CONTAINER = process.env['INTEGRATION_POSTGRES_CONTAINER'] ?? 'audit-postgres';
+const BROKER_CONTAINER = process.env['INTEGRATION_RABBITMQ_CONTAINER'] ?? 'audit-rabbitmq';
+const POSTGRES_CONTAINER_USER = process.env['INTEGRATION_POSTGRES_USER'] ?? 'audit';
+const POSTGRES_CONTAINER_DB = process.env['INTEGRATION_POSTGRES_DB'] ?? 'audit_logs';
 
 
 function stopContainer(name: string): void {
@@ -53,7 +55,15 @@ async function waitForPostgres(): Promise<void> {
     try {
       execFileSync(
         'docker',
-        ['exec', POSTGRES_CONTAINER, 'pg_isready', '-U', 'audit', '-d', 'audit_logs'],
+        [
+          'exec',
+          POSTGRES_CONTAINER,
+          'pg_isready',
+          '-U',
+          POSTGRES_CONTAINER_USER,
+          '-d',
+          POSTGRES_CONTAINER_DB,
+        ],
         { stdio: 'ignore' },
       );
       return true;
