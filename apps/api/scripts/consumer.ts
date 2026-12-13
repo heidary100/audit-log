@@ -7,8 +7,11 @@ import { Pool } from 'pg';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAmqplibConsumerAdapter } from '../src/amqp/amqplib-consumer-adapter.js';
+import { runConsumerPolicyAttestationGate } from '../src/broker/policy-attestation-consumer-runtime.js';
+import { stripConsumerOperatorEnvironment } from '../src/broker/policy-startup.js';
 import { SystemClock, SystemSleeper } from '../src/common/clock.js';
 import { validateEnv } from '../src/config/env.validation.js';
+import { resolveApplicationRoot } from '../src/config/paths.js';
 import { assertRuntimeTransactionTimeout } from '../src/config/transaction-timeout.js';
 import {
   createConsumerHealthServer,
@@ -30,22 +33,31 @@ import { classifyDelivery } from '../src/validation/delivery-classifier.js';
 import { loadEventSchema } from '../src/validation/event-schema.js';
 
 const appDir = dirname(fileURLToPath(import.meta.url));
+const applicationRoot = resolveApplicationRoot({ startDirectory: appDir });
 // Runtime consumer configuration only: the repository-root `.env` is the
 // documented source. The legacy `apps/api/.env` is intentionally ignored, and
-// operator credentials (`.env.operator`) are never loaded here.
+// operator credentials (`.env.operator`) are never loaded here. A production
+// image sets APP_ROOT and may omit `.env` entirely; missing files are ignored.
 loadEnv({
-  path: resolve(appDir, '../../../.env'),
+  path: resolve(applicationRoot, '.env'),
   quiet: true,
 });
 
+// Strip operator-only variables (management credentials, private key and
+// verifier state) before any configuration or gate read. The consumer receives
+// only the public keyring, transport paths, expected binding and its own state.
+stripConsumerOperatorEnvironment(process.env);
+
 async function main(): Promise<void> {
   const runtime = validateEnv(process.env);
+  const repositoryRoot = applicationRoot;
   const pool = new Pool({ connectionString: runtime.DATABASE_URL });
   const db = pool as unknown as Queryable;
   let poolClosed = false;
   let reseedTimer: ReturnType<typeof setInterval> | undefined;
   let healthServer: ConsumerHealthServer | undefined;
   let initialized = false;
+  let policyAttested = false;
   let consumer: IngestionConsumer | undefined;
 
   const closePoolOnce = async (): Promise<void> => {
@@ -57,6 +69,20 @@ async function main(): Promise<void> {
   };
 
   try {
+    // Phase 2 startup gate: no AMQP consumption happens before a verified
+    // success attestation is persisted. Every failure aborts startup.
+    const attestation = await runConsumerPolicyAttestationGate({
+      env: process.env,
+      repositoryRoot,
+      audit: (event) => {
+        process.stdout.write(`${JSON.stringify(event)}\n`);
+      },
+    });
+    policyAttested = true;
+    process.stdout.write(
+      `Policy attestation verified; accepted sequence ${attestation.result.sequence}\n`,
+    );
+
     // The ingestion transaction bound is enforced on the same audit_app role
     // as the API. Prove the live inherited setting before starting consumption.
     await assertRuntimeTransactionTimeout(
@@ -163,6 +189,7 @@ async function main(): Promise<void> {
       port: runtime.CONSUMER_METRICS_PORT,
       database: db,
       isInitialized: () => initialized,
+      isPolicyAttested: () => policyAttested,
     });
     await healthServer.start();
     process.stdout.write(

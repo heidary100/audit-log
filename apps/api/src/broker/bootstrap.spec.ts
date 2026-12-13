@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BrokerBootstrapConfig, ExchangeView, QueueView } from './bootstrap.js';
 import {
   CONSUMER_PERMISSIONS,
+  POLICY_MANAGER_PERMISSIONS,
   PRODUCER_PERMISSIONS,
   assertBrokerBootstrapAllowed,
   bootstrapBroker,
@@ -26,6 +27,11 @@ const config: BrokerBootstrapConfig = {
     username: 'audit-bootstrap',
     password: 'bootstrap',
     tags: 'administrator',
+  },
+  policyManagerAccount: {
+    username: 'audit-policy-manager',
+    password: 'policy-manager',
+    tags: 'policymaker',
   },
   producerAccount: {
     username: 'audit-producer-dev',
@@ -129,7 +135,12 @@ describe('bootstrapBroker', () => {
     const result = await bootstrapBroker(admin.client, bootstrap.client, config);
 
     expect(result).toEqual({
-      accounts: ['audit-bootstrap', 'audit-producer-dev', 'audit-consumer-dev'],
+      accounts: [
+        'audit-bootstrap',
+        'audit-policy-manager',
+        'audit-producer-dev',
+        'audit-consumer-dev',
+      ],
       topology: ['audit.events', 'audit.events.ingest', 'audit.events.dlx', 'audit.events.dlq'],
     });
     expect(admin.puts).toEqual(
@@ -139,12 +150,20 @@ describe('bootstrapBroker', () => {
           body: { password: 'bootstrap', tags: 'administrator' },
         },
         {
+          path: '/api/users/audit-policy-manager',
+          body: { password: 'policy-manager', tags: 'policymaker' },
+        },
+        {
           path: '/api/users/audit-producer-dev',
           body: { password: 'producer', tags: '' },
         },
         {
           path: '/api/users/audit-consumer-dev',
           body: { password: 'consumer', tags: '' },
+        },
+        {
+          path: '/api/permissions/%2F/audit-policy-manager',
+          body: POLICY_MANAGER_PERMISSIONS,
         },
         {
           path: '/api/permissions/%2F/audit-producer-dev',

@@ -28,7 +28,7 @@ export function productionDocumentCsp(keycloakOrigin: string): string {
     "img-src 'self' data:",
     "font-src 'self'",
     `connect-src 'self' ${keycloakOrigin}`,
-    "frame-src 'self'",
+    `frame-src 'self' ${keycloakOrigin}`,
     "frame-ancestors 'none'",
     "base-uri 'none'",
     `form-action 'self' ${keycloakOrigin}`,

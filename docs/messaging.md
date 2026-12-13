@@ -2,8 +2,10 @@
 
 > **Document status:** Proposed — authoritative for broker topology,
 > delivery semantics, ingestion outcome classes, outage handling, producer
-> responsibilities and metrics. Last revised 2026-12-06 (documentation
-> review). **Nothing is configured; no broker has been started.**
+> responsibilities and metrics. Last revised 2026-12-12 (bounded internal
+> consumer failures and operator policy management). The project development
+> stack is provisioned by operator scripts; no production deployment is
+> proposed.
 
 The broker behaviour cited below comes from the RabbitMQ 4.4 documentation
 (*Validated User-ID*, *Quorum Queues*, *Publishers*). It was last checked on
@@ -87,15 +89,54 @@ requires all four of the following:
 
 **Queue-length / byte-limit considerations and resource implications:**
 
-- Under `at-least-once` dead-lettering, the source quorum queue retains
-  dead-lettered messages until they are confirmed by `audit.events.dlq`. An
-  internal dead-letter worker runs on the quorum queue leader node and holds
-  unconfirmed dead-lettered message bodies in memory (up to its worker
-  prefetch, 32 by default).
-- Unconfirmed dead-lettered messages remain "live" in `audit.events.ingest`
-  and count toward its `max-length` and `max-length-bytes` limits. If the DLX
-  or DLQ is missing, unroutable, or full, dead-lettered messages accumulate in
-  the source queue.
+- Under `at-least-once` dead-lettering, the source quorum queue retains a
+  message until the target confirms. If the target rejects a transfer, the
+  dead-letter worker retries it automatically after
+  `dead_letter_worker_publisher_confirm_timeout`. The RabbitMQ 4.4.1 default is
+  **180000 ms**; the investigation observed about **179.3 s** between the failed
+  transfer and the retry. The disposable suite explicitly configures **1000 ms**
+  with a temporary `advanced.config`, verifies the effective value with
+  `rabbitmqctl eval` (`{ok,1000}`), and observes automatic recovery without a
+  broker restart, application restart or manual source re-drive. Because the
+  settle timer is anchored to the failed transfer, the interval after capacity
+  is freed can be shorter than the configured value. The latest independent run
+  observed a **11282 ms** total settle window; the post-fix rerun observed
+  **9011 ms** total and **1296 ms** after capacity; earlier runs observed
+  **9607/1800 ms**, **7981/1413 ms**, **9124/1629 ms** and **6350/399 ms**
+  (total / after-capacity). Across these observations the interval is roughly
+  **6.3–11.3 s total** and **0.4–1.9 s after capacity**; the **998 ms** figure is
+  a separate earlier restart observation. The effective `{ok,1000}` check is
+  authoritative; all intervals include worker scheduling and queue-stat
+  detection and are not a direct timeout measurement. The disposable test's
+  total-window assertion is **30 s** for scheduling/stat overhead; the
+  post-capacity assertion stays **5 s**. The retained message then appeared with
+  its unique `messageId` and `x-death.reason=rejected`. An application restart
+  is at most an optional immediate-recovery operator action, not the primary
+  mechanism.
+- The isolated 4.4.1 acceptance test uses a **classic** rejecting DLQ
+  (`x-max-length=1`, `x-overflow=reject-publish`): the first dead-letter fills
+  it, the second is retained in the quorum source, and after the first is
+  consumed the second is transferred automatically. At-least-once can duplicate;
+  exactly-once is not claimed.
+- The classic DLQ is a **test fixture only**; production `audit.events.dlq`
+  remains a **quorum** queue. Quorum `max-length` is a **soft bound**: quorum
+  queues can overshoot, so a quorum queue at `x-max-length=1` is not a true
+  rejecting fixture (the diagnostic observed two messages). Do not use quorum
+  max-length as a hard rejecting fixture. The same caveat applies to a non-DLQ
+  quorum source queue under `reject-publish`: the corrected disposable run
+  confirmed and retained two messages at `x-max-length=1`, while a classic
+  source nacked the second publish and retained one.
+- The disposable acceptance harness uses a uniquely created temporary host
+  bind directory (outside the repository, removed after the run) as a
+  **test-only fixture**, not a production volume. A separate `docker restart`
+  test preserved the pending dead-letter transfer and both messages, and after
+  capacity was freed the worker recovered automatically (separate earlier
+  restart observation: **998 ms**) with no application restart. This is
+  disposable-test evidence, not a production durability guarantee.
+- Changing the DLX, dead-letter strategy or queue arguments while unconfirmed
+  dead-letter messages exist can alter routing, retention and duplication.
+  Use an operator-safe procedure and avoid such changes while the DLQ is
+  unavailable or full.
 - Configuring `max-length` and/or `max-length-bytes` is required in production
   to cap memory and disk consumption. When the queue reaches its limit under
   `overflow = reject-publish`, RabbitMQ notifies publishing channels and
@@ -137,6 +178,7 @@ Every delivery ends in exactly one of these outcomes:
 | 3 | **Permanent rejection** | oversize, malformed JSON, too deep, missing/unknown producer identity, unsupported version, schema violation, sequence ≥ total, product not authorized, conflicting `eventId` reuse, duplicate batch sequence | write an `ingestion_rejections` row (after mandatory recursive deny-list masking for parseable payloads, or safe metadata + SHA-256 hash only for unparseable/oversized/too-deep payloads), commit, **then** ack. **Never retried.** If the rejection record cannot be durably persisted, do **not** ack — treat as class 4 (§5.2, §6). |
 | 4 | **Dependency or storage unavailable** | PostgreSQL down, connection refused, pool timeout, failover, or rejection-store capacity/budget exhausted | **pause consumption** (§6). Never acknowledge an unstored event or rejection; never consume delivery budget deliberately |
 | 5 | **Transient message-level failure** | serialization failure, deadlock, statement timeout on this message while the database is healthy | bounded in-process retries with backoff (proposed 3 attempts: ~0.2 s, 1 s, 5 s); if still failing → rejection `PROCESSING_FAILED` (after recursive deny-list masking), commit, then ack |
+| 6 | **Unexpected internal processing failure** | an exception that is not a classified validation, identity, dependency/storage or enumerated transient failure | **never ack, never pause**: settle once with `basic.reject(requeue=true)`; the broker's shared delivery count advances; after the shared limit the message is dead-lettered by the broker (§5.3, §7). No `PROCESSING_FAILED` row is written. |
 
 ### 5.1 Classification order
 
@@ -172,11 +214,51 @@ records classified rejections itself in `ingestion_rejections`:
 ### 5.3 The broker DLQ is a safety net
 
 `audit.events.dlq` receives only messages whose delivery limit was exceeded —
-typically messages that crash the consumer before it can classify them. These
-**may contain raw, unredacted payloads**: access is restricted to the
-operations role, every arrival raises an alert, and operators drain it with a
-tool that runs the normal classification path (deferred). DLQ message TTL is
-**[OPEN]** (a TTL would discard audit evidence).
+typically messages that crash the consumer before they can classify them, or
+messages that repeatedly raise an unexpected internal processing failure
+(class 6). These **may contain raw, unredacted payloads**: access is restricted
+to the operations role, every arrival raises an alert, and no automatic replay,
+drain or purge tool is provided. DLQ message TTL and access policy remain
+**[OPEN]** (T6): a TTL would discard audit evidence.
+
+The delivery limit is a **shared broker failed-delivery threshold** (development
+default 20). `basic.reject(requeue=true)` retries, channel/connection failure
+redeliveries and process-termination redeliveries all consume the same count;
+it is not a dedicated internal-exception counter. At-least-once dead-lettering
+keeps a dead-lettered message in the source quorum queue until the target
+confirms. If the target rejects a transfer, the dead-letter worker retries
+automatically after `dead_letter_worker_publisher_confirm_timeout` (RabbitMQ
+4.4.1 default **180000 ms**; the investigation observed about **179.3 s**). The
+disposable suite explicitly configures **1000 ms**, verifies `{ok,1000}` with
+`rabbitmqctl eval`, and observes automatic recovery after the first dead-letter
+is consumed. The isolated RabbitMQ 4.4.1 acceptance test uses a **classic**
+rejecting DLQ (`x-max-length=1`, `x-overflow=reject-publish`): the first
+dead-letter fills it, the second remains in the quorum source, and after the
+first is consumed and capacity is free, the second appears automatically with
+its unique `messageId` and `x-death.reason=rejected`. The latest independent run
+observed **11282 ms** total settle window; earlier runs observed
+**9607/1800 ms**, **7981/1413 ms**, **9124/1629 ms** and **6350/399 ms** (total /
+after-capacity). Across these observations the interval is roughly
+**6.3–11.3 s total** and **0.4–1.9 s after capacity**; **998 ms** is a separate
+earlier restart observation. `{ok,1000}` is the authoritative configured
+timeout; all intervals include worker scheduling/stat detection and are not
+timeout measurements. The disposable test's total-window assertion is **30 s**
+for scheduling/stat overhead; the post-capacity assertion stays **5 s**. No broker
+restart, application
+restart or manual source re-drive is required; an application restart is only an
+optional immediate-recovery operator action. Both IDs were accounted for.
+At-least-once may duplicate a transfer; exactly-once is not claimed. The classic
+DLQ is a test fixture only; production uses a quorum DLQ. A quorum `max-length`
+is a soft bound and can overshoot; it is not a true rejecting fixture (the
+diagnostic observed two messages at `x-max-length=1`). Changing
+DLX/strategy/queue arguments while unconfirmed dead-letter messages exist can
+alter routing, retention and duplication; use an operator-safe procedure and
+avoid changes while the DLQ is unavailable or full. The disposable harness uses
+a temporary host bind directory (a test-only fixture, removed after the run; not
+a production volume); a separate `docker restart` test preserved the pending
+transfer and both messages, and the worker recovered automatically after
+capacity was freed (separate earlier restart observation: **998 ms**, no
+application restart). T6 capacity/retention/access remains open.
 
 ## 6. Dependency outages — pause, do not dead-letter
 
@@ -202,10 +284,19 @@ Unavoidable connection losses still count toward the limit. The default of
 **`nack` with requeue is reserved for this pause path.** Since RabbitMQ 4.3,
 a message requeued with `basic.nack` does not count toward the delivery
 limit, and the RabbitMQ documentation warns that such messages "can be
-redelivered indefinitely". The consumer must therefore never use
-`basic.nack(requeue=true)` for a message-level error. Message-level failures
-end as a recorded rejection (§5, classes 3 and 5), and genuine crash loops
-reach the delivery limit through connection loss.
+redelivered indefinitely". The consumer therefore never uses
+`basic.nack(requeue=true)` for a message-level error. **Unexpected internal
+failures use `basic.reject(requeue=true)`** (§5, class 6), which increments the
+delivery count and is bounded by the shared limit; classified rejections are
+persisted and acknowledged; genuine crash loops reach the delivery limit through
+connection loss.
+
+If the channel or tracked delivery is unavailable, the consumer performs no
+ack, nack or reject and relies on broker connection-loss redelivery. If
+`basic.reject` throws, it does not fall back to `nack`: it closes the
+channel/connection so redelivery advances the count. A failed `ack` likewise
+forces connection loss rather than retrying the ack; the event/rejection row is
+already durable and redelivery is absorbed idempotently.
 
 ## 7. Producer identity at the broker
 
@@ -281,9 +372,86 @@ Service (Prometheus exposition at `/metrics`):
 - `audit_event_receipt_lag_seconds` (histogram of `receivedAt − occurredAt`;
   surfaces producer clock skew without rejecting events)
 - `audit_redactions_total`
+- `audit_ingest_internal_failures_total` — **label-free** count of unexpected
+  internal processing failures. Alert `AuditInternalConsumerFailures` fires on
+  `increase(audit_ingest_internal_failures_total[5m]) > 0`; the critical
+  `AuditDlqDepth` alert remains. The corresponding structured log carries only
+  bounded `phase`/`settlement` values and optional `deliveryCount`/`redelivered`
+  flags — no body, SQL text, token, secret, stack or raw exception message.
+- `audit_policy_attestation_total{result=success|failure|timeout|error}` — Phase
+  2 consumer startup-gate outcomes. The four labels are fixed; no challenge,
+  instance, key, payload or credential is ever a label.
+- `audit_policy_verifier_ready` — verifier readiness gauge: `1` while the loop is
+  started and holds its exclusive lock, `0` after stop or a failed start. The
+  verifier health listener exposes `/metrics` from the shared registry on
+  loopback only; `/health/live` and `/health/ready` remain data-free.
 - `audit_batches_incomplete`, `audit_batches_integrity_error` (gauges, from a
   periodic read-only job over recent batches)
 - query latency and status-code metrics for the REST API
+
+### 9.1 Delayed retry for failed deliveries
+
+`audit.events.ingest` uses quorum delayed retry with type `failed`, minimum
+`1000` ms and maximum `30000` ms, applied by an operator policy to
+`quorum_queues`:
+
+```text
+delay = min(minimum_delay * delivery_count, maximum_delay)
+```
+
+`basic.reject(requeue=true)` and process/channel-failure redeliveries are
+delayed; dependency `basic.nack(requeue=true)` returns are not delayed and do
+not advance the delivery count. The delay is broker-side: the consumer does not
+sleep and can process later deliveries. Tests measure actual timings with
+documented tolerances and must not assert the documentation example's
+inconsistent fourth-retry value. `x-delivery-limit=-1`, zero and other negative
+values are prohibited in configuration and effective-policy verification.
+
+### 9.2 Operator-only policy management
+
+RabbitMQ applies at most one regular policy to a queue; matching policies are
+not merged, the highest priority wins, and equal priority is ambiguous. The
+installer therefore:
+
+1. reads every regular and operator policy, the queue view and all queue names;
+2. matches conservatively (fail closed on unsupported regex or unknown
+   `apply-to`) and cross-checks the queue's selected policy;
+3. with **no** match, creates `audit.events.ingest.delayed-retry` with pattern
+   `^audit\.events\.ingest$`, priority `10`, `apply-to=quorum_queues` and only
+   the three delayed-retry keys;
+4. with **exactly one** allowlisted or service-owned match, preserves its
+   complete definition, pattern, priority and `apply-to` and adds only the three
+   keys;
+5. **stops before any mutation** on multiple matches, equal-priority ambiguity,
+   unapproved ownership, a broader pattern whose additional queues are not in
+   the approval reference, unsupported regex, managed-name collision,
+   partial/different delayed-retry keys, incompatible delivery-limit/DLX/
+   overflow definitions, or operator-policy precedence conflicts;
+6. verifies the selected policy and exact effective definition, and never
+   creates a second matching policy.
+
+Policy management is a distinct operator process
+(`pnpm -C apps/api broker:policy:apply` / `broker:policy:verify`). The dedicated
+`audit-policy-manager` account carries the `policymaker` tag only (no
+administrator) and **no vhost configure permission (`^$`)**; the ordinary
+producer and consumer AMQP accounts remain tag-less and cannot manage policies.
+RabbitMQ's `policymaker` tag grants vhost-wide policy management, so the
+configure regex cannot narrow which policy patterns the account may write;
+`^$` does prevent it from creating, altering or deleting queues/exchanges and
+from managing users or permissions. Management credentials live only in
+`.env.operator` and are stripped from the API/consumer runtime. The Phase 2
+consumer startup path (`consumer:start:verified` → `scripts/consumer.ts`) runs
+the policy-attestation startup gate and fails closed when no verified success
+attestation exists or the policy is missing/mismatched. The B1 one-shot
+read-only `verify` gate remains implemented (`broker:policy:verify`) but is not
+run by the consumer wrapper and is not a consumer prerequisite; B1 tasks
+3.10/5.5/5.6 remain open.
+
+Every apply/verify writes an append-only JSON-lines audit record (mode `0600`,
+outside the repository) with timestamp, vhost, policy name, previous and
+resulting definitions, mode, result and approval reference — never a password,
+authorization header, connection URL, token or cookie. The intent record is
+fsynced before mutation; if it cannot be written, the policy is not changed.
 
 Broker (RabbitMQ's built-in Prometheus endpoint, not the service): queue
 depth, queue byte size vs. `max-length-bytes`, unacknowledged count,

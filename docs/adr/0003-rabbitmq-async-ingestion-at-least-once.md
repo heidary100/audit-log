@@ -64,6 +64,15 @@ backlog during outages.
 - **Positive:** buffering survives database outages; poison messages cannot
   block the queue; rejected messages can be inspected without leaking
   secrets; one clear deduplication model.
+- **Positive (bounded internal failures):** an unclassified internal exception
+  is now settled with `basic.reject(requeue=true)` rather than the dependency
+  pause, so the shared broker delivery limit and DLX/DLQ bound it; dependency
+  and rejection-store pauses still use `basic.cancel` +
+  `basic.nack(requeue=true)` and never consume that budget.
+- **Positive (delayed retry and operator gate):** failed-delivery redelivery
+  uses broker-side delayed retry (`failed`, 1000 ms, 30000 ms) configured by a
+  single operator policy; startup verifies the effective policy read-only
+  before the consumer runs.
 - **Negative:**
   - Duplicates must be tolerated.
   - The consumer needs a circuit breaker and exact `nack`/`reject`
@@ -74,6 +83,37 @@ backlog during outages.
     publish) is outside the guarantee. A Transactional Outbox closes it
     ([messaging.md §8](../messaging.md#8-producer-responsibilities)), and
     whether it is mandatory is O5.
+  - Unexpected internal failures bypass the masked rejection store, so the
+    restricted DLQ may hold raw bodies. At-least-once dead-lettering retains a
+    message in the source until the target confirms. If the target rejects a
+    transfer, the dead-letter worker retries automatically at
+    `dead_letter_worker_publisher_confirm_timeout` (default 180000 ms; about
+    179.3 s observed). The disposable harness configures 1000 ms, verifies the
+    effective value with `rabbitmqctl eval`, and demonstrated the second
+    transfer after capacity was freed without a broker/application restart or a
+    manual re-drive. The latest independent run observed 11282 ms total settle
+    window, and a post-fix rerun observed 9011/1296 ms; earlier runs observed
+    9607/1800 ms, 7981/1413 ms, 9124/1629 ms and
+    6350/399 ms (total / after-capacity). Across these observations the interval
+    is roughly 6.3–11.3 s total and 0.4–1.9 s after capacity; 998 ms is a
+    separate earlier restart observation. `{ok,1000}` is the authoritative
+    configured timeout; all intervals include worker scheduling/stat detection
+    and are not timeout measurements. The disposable test's total-window
+    assertion is 30 s for scheduling/stat overhead; the post-capacity assertion
+    stays 5 s.
+    At-least-once may duplicate. An application restart is only an
+    optional immediate-recovery operator action. A quorum `max-length` is a
+    soft bound and can overshoot, so it is not a true rejecting fixture. The
+    disposable harness uses a temporary host bind directory (a test-only
+    fixture, not a production volume); a separate `docker restart` test
+    preserved the pending transfer and both messages, and automatic recovery
+    followed capacity release (998 ms separate earlier restart observation).
+    T6 capacity, retention and
+    access remain open; changing DLX/strategy/queue arguments while unconfirmed
+    dead-letter messages exist requires an operator-safe procedure.
+  - Runtime correctness now depends on the operator-only delayed-retry policy
+    and the startup verification gate; a missing or mismatched policy blocks
+    startup by design.
 
 ## Security and operational implications
 

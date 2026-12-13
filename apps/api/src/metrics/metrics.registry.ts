@@ -100,6 +100,12 @@ export const deliveryCount = new Histogram({
   registers: [metricsRegistry],
 });
 
+export const ingestInternalFailuresTotal = new Counter({
+  name: 'audit_ingest_internal_failures_total',
+  help: 'Unexpected internal consumer failures observed.',
+  registers: [metricsRegistry],
+});
+
 export const processUptimeSeconds = new Gauge({
   name: 'audit_process_uptime_seconds',
   help: 'Process uptime in seconds, refreshed on every scrape.',
@@ -134,6 +140,30 @@ export const queryRateLimitedTotal = new Counter({
   registers: [metricsRegistry],
 });
 
+/** Bounded Phase 2 policy-attestation gate outcome labels. */
+export const POLICY_ATTESTATION_RESULTS = [
+  'success',
+  'failure',
+  'timeout',
+  'error',
+] as const;
+
+export type PolicyAttestationResultLabel =
+  (typeof POLICY_ATTESTATION_RESULTS)[number];
+
+export const policyAttestationTotal = new Counter({
+  name: 'audit_policy_attestation_total',
+  help: 'Policy-attestation startup gate outcomes by bounded result.',
+  labelNames: ['result'],
+  registers: [metricsRegistry],
+});
+
+export const policyVerifierReady = new Gauge({
+  name: 'audit_policy_verifier_ready',
+  help: '1 while the policy verifier loop is started and holds its lock.',
+  registers: [metricsRegistry],
+});
+
 // Touch every bounded series so the exposition is complete from the first scrape.
 for (const result of INGEST_RESULTS) {
   ingestMessagesTotal.inc({ result }, 0);
@@ -148,6 +178,7 @@ rejectionStoreRows.set(0);
 rejectionStoreBudgetRatio.set(0);
 rejectionDuplicatesTotal.inc(0);
 connectionLossRedeliveriesTotal.inc(0);
+ingestInternalFailuresTotal.inc(0);
 
 // Bounded query series so the first scrape is complete.
 for (const resource of QUERY_RESOURCES) {
@@ -161,5 +192,9 @@ for (const reason of AUTH_FAILURE_REASONS) {
   authFailuresTotal.inc({ reason }, 0);
 }
 queryRateLimitedTotal.inc(0);
+for (const result of POLICY_ATTESTATION_RESULTS) {
+  policyAttestationTotal.inc({ result }, 0);
+}
+policyVerifierReady.set(0);
 
 collectDefaultMetrics({ register: metricsRegistry });

@@ -265,7 +265,7 @@ Notes:
 |---|---|---|---|
 | **Producer** (each product) | Building schema-valid events; one event per operation or batch item; reusing the `eventId` on retry; publisher confirms **and** return handling; sanitizing payloads; (recommended) Transactional Outbox | Choosing its own trusted identity (the broker establishes it) | [messaging.md §8](messaging.md#8-producer-responsibilities) |
 | **RabbitMQ** | Durable buffering in a quorum queue; validating `user_id` against the connection user; returning unroutable messages; applying `reject-publish` backpressure; dead-lettering after the delivery limit | Validating content; redaction; querying | [messaging.md §3](messaging.md#3-proposed-topology) |
-| **Ingestion consumer** | Classifying each delivery into one of five outcome classes; acknowledging only after commit; pausing on dependency outages | Retrying permanent rejections; using the broker DLQ for classified rejections | [messaging.md §5–6](messaging.md#5-ingestion-outcomes) |
+| **Ingestion consumer** | Classifying each delivery into one of six outcome classes; acknowledging only after commit; pausing on dependency outages; bounded reject for unexpected internal failures | Retrying permanent rejections; using the broker DLQ for classified rejections | [messaging.md §5–6](messaging.md#5-ingestion-outcomes) |
 | **Producer registry** (static configuration) | Mapping broker identity → `producerId` and allowed `source.product` / `source.environment` | Authenticating producers (the broker does that) | [security.md §2](security.md#2-trusted-producer-identity) |
 | **Validation and redaction** | Size and depth limits; schema and semantic checks; masking sensitive keys; no plaintext unresolved identifiers; identifier search deferred (T5); content hash | Scanning values or free text for secrets | [event-contract.md §8](event-contract.md#8-validation-layers), [security.md §4–5](security.md#4-redaction-policy) |
 | **Persistence** (Prisma + raw SQL migrations) | Append-only inserts into `audit_events` and `ingestion_rejections`; uniqueness enforced by PostgreSQL | Updates or deletes; caching | [data-model.md](data-model.md) |
@@ -712,7 +712,7 @@ direction during Phase 1.5; it is not an approval.
 |---|---|---|---|
 | [0001](adr/0001-nestjs-modular-monolith.md) | One NestJS modular monolith | Simplicity versus independent scaling of ingestion and query | No comparative evaluation recorded |
 | [0002](adr/0002-postgresql-prisma-data-layer.md) | PostgreSQL + Prisma; canonical `jsonb` + projections; two append-only tables | Prisma cannot express partial indexes or grants, so raw SQL migrations are needed | PostgreSQL 17+ |
-| [0003](adr/0003-rabbitmq-async-ingestion-at-least-once.md) | RabbitMQ, at-least-once delivery, idempotent persistence, five outcome classes, pause on outage | Buffering and safety versus a careful consumer and broker-version coupling | RabbitMQ 4.3+; O5, O6, T6 |
+| [0003](adr/0003-rabbitmq-async-ingestion-at-least-once.md) | RabbitMQ, at-least-once delivery, idempotent persistence, six outcome classes (including bounded unexpected-internal-failure reject), pause on outage | Buffering and safety versus a careful consumer and broker-version coupling | RabbitMQ 4.3+; O5, O6, T6 |
 | [0004](adr/0004-rest-query-api.md) | Read-only REST `/v1`, envelope, two orderings | Search API, not a push feed | O1, O2, T4 |
 | [0005](adr/0005-keycloak-authentication.md) | Keycloak for API callers only | Organization IdP versus dependency on operations-provided configuration | O7 |
 | [0006](adr/0006-append-only-records.md) | `INSERT`/`SELECT`-only application role; no mutable tables | Integrity versus no corrections | Tamper evidence deferred |
@@ -790,7 +790,7 @@ stays with the organization.
 
 - **Q-05** Is a single modular monolith acceptable, given that ingestion and
   query share one process and one database (ADR-0001)?
-- **Q-06** Is the five-class outcome model complete? Is pausing the whole
+- **Q-06** Is the six-class outcome model complete? Is pausing the whole
   consumer the right reaction to a full rejection store (R-02)?
 - **Q-07** Should `contentHash` cover pre-redaction content or the unresolved
   identifier's HMAC (R-05)? Note that a hash of unredacted content

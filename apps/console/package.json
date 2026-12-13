@@ -16,6 +16,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:server": "node --test server.test.mjs",
+    "serve:production": "node server.mjs",
     "test:e2e": "playwright test",
     "test:e2e:prerequisites": "playwright test e2e/prerequisites.spec.ts",
     "test:e2e:throttle": "node e2e/scripts/verify-api-throttle.ts",

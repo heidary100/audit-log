@@ -93,8 +93,10 @@ Rules:
 
 The read-only console runs on the **canonical development origin
 `http://127.0.0.1:5174`**. The development realm registers only that host:
-`localhost` is **not** a valid redirect URI or web origin, so open the console
-at `http://127.0.0.1:5174/`.
+`localhost` is **not** a valid redirect URI or web origin. Opening the
+Vite-printed `http://localhost:5174` URL in development redirects to the
+canonical `127.0.0.1` origin before auth initializes; production builds never
+redirect. Open the console at `http://127.0.0.1:5174/`.
 
 **Development-only browser client.** `infra/keycloak/audit-dev-realm.json`
 contains the public client `audit-console`:
@@ -242,6 +244,256 @@ closed. The effective production predicate uses `VITE_BUILD_TARGET`;
 rejects the development realm/client, placeholder values, loopback or
 non-HTTPS Keycloak URLs and the development bypass with a sanitized
 configuration error. `pnpm -C apps/console dev` remains a development build.
+
+### 2.3 Delayed-retry policy and verified consumer startup
+
+The ingest queue uses quorum delayed retry for failed deliveries (type
+`failed`, minimum `1000` ms, maximum `30000` ms) and a shared delivery limit of
+20. RabbitMQ applies at most one regular policy, so the installer enumerates
+every matching policy and fails closed on ambiguity; it never creates a second
+matching policy. The full merge/stop rules are in
+[messaging.md §9.2](messaging.md#92-operator-only-policy-management).
+
+Operator sequence:
+
+1. **Bootstrap** the development broker accounts and topology (including the
+   dedicated `audit-policy-manager` account with the `policymaker` tag only):
+   `pnpm -C apps/api broker:bootstrap`.
+2. **Apply the policy** on a fresh environment:
+   `pnpm -C apps/api broker:policy:apply init`. On an existing broker, obtain a
+   separate explicit owner authorization reference first, populate
+   `RABBITMQ_POLICY_APPROVAL_REFERENCE`, the ownership allowlist and the
+   approved blast-radius queues, then run
+   `pnpm -C apps/api broker:policy:apply existing`. The installer stops before
+   mutation on any conflict and writes the previous/resulting definitions to
+   the `0600` audit journal outside the repository.
+3. **Verify** read-only: `pnpm -C apps/api broker:policy:verify`. Missing,
+   mismatched or operator-overridden policy exits non-zero with the queue,
+   expected policy and observed policy.
+4. **Initialize the consumer acceptance state** once per fresh control
+   directory: `pnpm -C apps/api consumer:state:init --confirm`. It validates the
+   consumer OS access/ownership contract and creates the `0600` file at
+   `POLICY_ATTESTATION_CONSUMER_STATE_FILE`; an existing file is never reset.
+   A missing, corrupt or uninitialized state fails the consumer closed.
+5. **Start the consumer through the gate**:
+   `pnpm -C apps/api consumer:start:verified`. The wrapper starts the Phase 2
+   gated consumer (`scripts/consumer.ts`), and that consumer process runs the
+   single authoritative policy-attestation startup gate. The wrapper does not
+   run the B1 one-shot `verify` first: the B1 one-shot gate remains in the code
+   base (`broker:policy:verify`) but is not a consumer prerequisite, and B1
+   tasks 3.10/5.5/5.6 remain open. The wrapper starts the consumer with an
+   environment from which every operator-only key (broker administrator,
+   policy manager, migration, Keycloak bootstrap and Grafana) has been removed.
+   The long-running consumer never receives a management credential. If the
+   gate fails, the consumer does not start.
+
+Policy-management values live only in `.env.operator`:
+`RABBITMQ_POLICY_MANAGEMENT_URL`, `RABBITMQ_POLICY_MANAGER_USER`,
+`RABBITMQ_POLICY_MANAGER_PASSWORD`, `RABBITMQ_POLICY_AUDIT_FILE`, the managed
+name/pattern/priority, delayed-retry type/min/max, delivery limit, ownership
+allowlist, approved queues and approval reference. `.env` must not contain
+them. The operator-only process is not imported by the API or consumer
+runtime; this host wrapper is not wired into the existing Compose stack.
+The isolated suite verified that the exact `POLICY_MANAGER_PERMISSIONS`
+(`configure=^$`, empty write/read) can apply and verify the standard
+`audit.events.ingest` policy with the `policymaker` tag, while users,
+permissions and queue/exchange configuration remain forbidden. RabbitMQ's
+`policymaker` tag is vhost-wide for policy targets, so the configure regex
+cannot narrow which policy patterns the account may write; `^$` is the minimum
+that still permits policy apply/verify.
+
+**Isolated acceptance suite.** `pnpm -C apps/api test:broker:disposable`
+verifies/pulls `rabbitmq:4.4.1-management`, records the image ID/RepoDigest/
+architecture, creates one uniquely named private network and one labelled
+`audit-disposable-*` container with synthetic credentials, no Docker volumes
+(a uniquely created temporary host bind directory, removed after the run),
+loopback ports chosen at startup and the label
+`audit.disposable=bounded-internal-consumer-failures`, runs the separate
+`vitest.broker-disposable.config.ts` suite, prints evidence, and removes only
+that exact container, network and temporary bind directory. The suite refuses a
+non-loopback host, the
+persistent 5672/15672 ports, a missing `audit-disposable-*` token or a container
+without the disposable label, so it can never silently connect to the
+persistent `audit-*` broker. It never uses PostgreSQL; persistence behavior is
+covered with synthetic fakes.
+
+**Corrected DLQ evidence (2026-12-12, re-verified 2026-12-13).** The isolated
+suite uses a **classic** rejecting-DLQ fixture (`x-max-length=1`,
+`x-overflow=reject-publish`): the first dead-letter fills it, the second is
+retained in the quorum source, and after capacity is freed the dead-letter
+worker retries automatically. The RabbitMQ 4.4.1 default
+`dead_letter_worker_publisher_confirm_timeout` is **180000 ms** (about **179.3 s**
+observed during the investigation). The disposable harness writes a temporary
+`advanced.config` outside the repository, mounts it read-only at
+`/etc/rabbitmq/advanced.config`, configures **1000 ms**, and verifies the
+effective value with `rabbitmqctl eval
+'application:get_env(rabbit, dead_letter_worker_publisher_confirm_timeout).'`
+(`{ok,1000}`). After the first dead-letter is consumed, the second appears
+automatically with its unique ID and `x-death.reason=rejected`. The latest
+independent run observed **11282 ms** total settle window; the post-fix rerun
+observed **9011 ms** total and **1296 ms** after capacity; earlier runs
+observed **9607/1800 ms**, **7981/1413 ms**, **9124/1629 ms** and
+**6350/399 ms** (total / after-capacity). Across these observations the
+interval is roughly **6.3–11.3 s total** and **0.4–1.9 s after capacity**; the
+**998 ms** figure is a separate earlier restart observation. `{ok,1000}` is the
+authoritative configured timeout; all intervals include worker scheduling/stat
+detection and are not timeout measurements. The disposable test's total-window
+assertion is **30 s** for scheduling/stat overhead; the post-capacity assertion
+stays **5 s**. No broker restart, application
+restart or manual source re-drive occurred.
+An application
+restart is only an optional immediate-recovery operator action. At-least-once
+may duplicate; exactly-once is not claimed. The classic DLQ is a test fixture
+only; production uses a quorum DLQ. A quorum `max-length` is a soft bound and
+can overshoot, so it is not a true rejecting fixture; the same soft bound was
+observed for a non-DLQ quorum source under `reject-publish`, while a classic
+source nacked the second publish. The disposable harness
+uses a uniquely created temporary host bind directory (a test-only fixture,
+removed after the run; no Docker volumes); a separate `docker restart` test
+preserved the pending transfer and both messages, and the worker recovered
+automatically after capacity was freed (separate earlier restart observation:
+**998 ms**, no application restart). T6 remains open, and changing DLX/strategy/queue arguments while
+unconfirmed dead-letter messages exist requires an operator-safe procedure.
+
+### 2.4 Policy attestation protocol core (H5 Phase 1)
+
+The policy-attestation protocol core lives in
+`apps/api/src/broker/policy-attestation.ts`,
+`policy-challenge-store.ts`, `policy-consumer-verification.ts` and
+`policy-verifier-loop.ts`, with unit tests next to each module. The canonical
+document contract is `docs/schemas/policy-attestation.v1.schema.json`. It is
+deliberately **not wired into the consumer/API/Compose runtime in Phase 1**.
+
+- **Protocol.** A consumer writes a UUID/nonce challenge (32 CSPRNG bytes,
+  120 s default lifetime, absolute maximum 300 s) describing its expected
+  environment, broker cluster, vhost, queue and policy fingerprint. The verifier
+  performs a read-only observation and signs a `policy-attestation.v1` success
+  or bounded-failure result with an Ed25519 key. The verifier configuration is
+  authoritative; a challenge cannot choose the expected policy. When the
+  challenge binding differs, the verifier signs a `binding_mismatch` failure
+  using the challenge's own expected binding and `observed: null`; the
+  configured binding is not disclosed.
+- **Filesystem transport.** Challenge and attestation directories are separated,
+  must be real `0700` directories owned by the expected uid, and are created
+  `0700`. A configured path whose parent resolves through a symlink is rejected
+  rather than canonicalized. Documents are `0600` (attestation may be `0644`),
+  canonical JSON, strictly parsed (duplicate keys, lone surrogates and
+  non-finite numbers rejected), size-bounded to 8 KiB and installed atomically
+  (temp file, exact mode via `chmod` on the open handle before file fsync,
+  exclusive link/rename, directory fsync, short-write retry). Symlinks, path
+  traversal, non-directory parents, oversized documents and unreadable entries
+  fail closed or are skipped per entry. Each iteration runs bounded cleanup
+  before listing; cleanup validates expiry with the parser, reclaims aged empty
+  directories and other non-regular entries without following symlinks, ages
+  invalid/far-future documents by the older of mtime/ctime (bounding far-future
+  retention to 5 minutes), tolerates `ENOENT`
+  races, caps entries per pass and fsyncs the directory. Unexpired attestations
+  remain until their signed expiry, and `writeAttestation` retries the capacity
+  check once after cleanup. Non-empty directories are not recursively deleted
+  and can still consume the bound; empty directories and other non-regular
+  entries are reclaimed after the orphan age. A per-directory file bound and a
+  per-instance rate
+  limiter (default 8 per 30 s, global entry cap 1024) bound cooperating writers;
+  in-process writes and public cleanup are serialized. Phase 1 is a same-uid
+  model; a real OS boundary needs distinct uids and operator-provisioned ACLs in
+  Phase 2. A hostile writer with directory access can still deny service. The
+  transport requires a local filesystem with atomic create/rename semantics
+  (NFS is not supported), and the mkdir/chmod race is an accepted operator-local
+  limitation.
+- **Keys.** Load the operator-only private key with
+  `loadPrivateSigningKey(path)` from a mounted secret file. The loader opens with
+  `O_NOFOLLOW`, `fstat`s the handle, bounds the read and accepts only exact
+  modes `0400`/`0600`, regular non-symlink files and Ed25519 keys. The key and
+  keyring parent must be a real non-symlink directory that is not group/world
+  writable and is owned by root or the current uid (a `/run/secrets`-style
+  `0755` root-owned directory is acceptable). Kubernetes
+  symlinked secret mounts are not followed; copy or project a regular file.
+  Consumers load only `loadPublicKeyring(path)`, which rejects group/world-writable
+  files and any private-key PEM material. Key rotation is by `keyId`; key owner,
+  custody, rotation, revocation and recovery remain open as `T14`.
+- **Single verifier and sequence.** `PolicyVerifierLoop` acquires an exclusive
+  lock file carrying an ownership token, reads the durable `0600` sequence state
+  at start, and allocates a monotonic sequence atomically before each signed
+  attestation. Release reads from an open handle, atomically renames the lock to
+  a tombstone and removes it only when the token still matches; a replacement is
+  restored and never deleted, and an absent path is tolerated. A partial
+  acquire failure closes the handle and removes the lock this verifier created.
+  The sequence file must be exactly `0600`, is read with `O_NOFOLLOW|O_NONBLOCK`
+  and a post-read bound, and uses strict JSON parsing. Lock/sequence/key parents
+  must be protected (not group/world writable). `stop()` waits for the in-flight
+  iteration and the sequence `idle()` tail before releasing the lock. Missing,
+  corrupt, loosened-mode or concurrently held state fails closed; no silent
+  reset. Operator recovery is documented in
+  [security.md §6.1](security.md#61-policy-attestation-protocol-core-h5-phase-1).
+  Single-active operation is guaranteed only for cooperating verifiers; an
+  external same-uid actor that removes the lock and inserts two successors can
+  displace the first into the release tombstone, so real isolation requires
+  distinct uids/permissions or an advisory lock (accepted Phase 1 residual).
+- **Timing defaults (development).** verifier interval `30000 ms`, verification
+  timeout `10000 ms`, attestation TTL `90000 ms`, challenge lifetime
+  `120000 ms`, startup wait `90000 ms`, watchdog `5000 ms`, clock skew
+  `5000 ms`. Overrides reject unknown keys and enforce the documented
+  relationships, including `attestationTtlMs >= verificationTimeoutMs +
+  clockSkewMs`. The verifier re-reads the clock after the probe and skips a
+  challenge that expired during it. No runtime entrypoint is added here.
+- **Consumer startup helper.** `waitForVerifiedAttestation` accepts the store,
+  challenge, public keyring, consumer instance, last accepted sequence, required
+  expiry tracker and timeout; it filters by challenge/instance, verifies
+  signature, key, binding, expiry and sequence, accepts only a signed `success`,
+  resets the tracker at start and advances it only on success, and returns the
+  highest-sequence valid attestation or a bounded timeout. The caller owns
+  post-startup freshness. It needs no verifier-only state.
+- **Audit/status.** Hooks receive identifiers, sequence, result/reason and
+  duration only. No credentials, policy payloads, message bodies, personal data,
+  exception messages or stacks are logged. Signing does not defend against a
+  fully compromised consumer with direct RabbitMQ credentials; it is
+  point-in-time evidence, not continuous enforcement. No exactly-once, R-02 or
+  R-03 claim is added.
+
+### 2.5 Phase 2 runtime, production image and fingerprint helper
+
+Phase 2 wires the reviewed H5 protocol into a dedicated verifier process and a
+fail-closed consumer startup gate. The authoritative runtime/DevOps contract
+(environment names, paths, uids, modes, mounts, health checks, failure behavior
+and B1 reconciliation) is
+`docs/reviews/phase2-runtime-handoff-2026-12-13.md`. Key commands:
+
+- `pnpm -C apps/api verifier:sequence:init --confirm` — explicit sequence
+  initialization (refuses to reset an existing file).
+- `pnpm -C apps/api verifier:start` — dedicated verifier; loads the private key
+  and read-only management credential, acquires the lock, runs the loop and
+  serves loopback `/health/live`, `/health/ready` and `/metrics`.
+- `pnpm -C apps/api verifier:lock:recover --confirm` — stale-lock recovery; it
+  checks the recorded PID and never removes a live lock.
+- `pnpm -C apps/api verifier:fingerprint` — read-only fingerprint helper. It
+  loads only the narrow probe configuration (expected environment/cluster,
+  optional vhost/queue and the read-only management credential), fetches the
+  snapshot, verifies the effective policy with the same code as the verifier,
+  and prints `POLICY_ATTESTATION_EXPECTED_POLICY_FINGERPRINT` plus the expected
+  binding. It does **not** require the private key, keyring, identity/uids,
+  control directories, verifier sequence/lock/state, health port or an existing
+  fingerprint, so it can run before those values exist. It never mutates policy
+  or topology.
+- `pnpm -C apps/api consumer:state:init --confirm` — explicitly create the
+  consumer acceptance state (an initial sequence may be supplied positionally or
+  with `--initial <n>`). It validates the consumer access contract first and
+  refuses an existing file; there is no silent reset.
+- `pnpm -C apps/api consumer:start` — the gated consumer. Every supported
+  startup path runs the authoritative gate exactly once; there is no bypass.
+
+`apps/api/Dockerfile.production` provides `api`, `consumer` and `verifier`
+targets built from compiled JavaScript (`dist/main.js` and
+`dist-runtime/scripts/*.js`). `pnpm -C apps/api build:runtime` uses
+`tsconfig.runtime.json`; `APP_ROOT` makes `config/` and `docs/schemas/` resolve
+without a `.env` file in the image. The image uses distinct numeric identities
+(`api` 10001, `consumer` 10002, `verifier` 10003, shared group 10000) and
+non-root targets. `infra/docker-compose.yml` is unchanged; Compose/service
+wiring is a separate DevOps change.
+
+Phase 2 metrics are bounded: `audit_policy_attestation_total{result=success|
+failure|timeout|error}` and `audit_policy_verifier_ready`. The verifier health
+listener exposes them on loopback; labels never include keys, payloads,
+challenges, instances, credentials or personal data.
 
 ## 3. Toolchain (proposed baseline pending owner approval)
 
@@ -449,7 +701,7 @@ at `chmod 600`.
 | File | Owner/loader | Contents |
 |---|---|---|
 | `.env` | API, consumer | Runtime values only: `NODE_ENV`, `PORT`/`HOST`, consumer metrics host/port, `DATABASE_URL` as `audit_app`, `AMQP_CONSUMER_URL` as `audit-consumer-dev`, limits, registry/schema paths, Keycloak issuer/JWKS, cursor settings (including the real local `AUDIT_CURSOR_HMAC_KEY`) and query/batch settings. |
-| `.env.operator` | Compose interpolation; `db:bootstrap`, `db:migrate`, `broker:bootstrap`, `producer:send`; Grafana receives only its two mapped values | Operator-only credentials: `POSTGRES_*`, `RABBITMQ_DEFAULT_*`, `RABBITMQ_VHOST`, migration/bootstrap/producer URLs, RabbitMQ management URL, `KEYCLOAK_BOOTSTRAP_ADMIN_*`, `KEYCLOAK_CONFIG_ADMIN_*` and `GRAFANA_ADMIN_*`. Compose maps only `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` to Grafana's `GF_SECURITY_ADMIN_USER` / `GF_SECURITY_ADMIN_PASSWORD`; it is not mounted wholesale. |
+| `.env.operator` | Compose interpolation; `db:bootstrap`, `db:migrate`, `broker:bootstrap`, `broker:policy:apply/verify`, `consumer:state:init`, `producer:send`; Grafana receives only its two mapped values | Operator-only credentials: `POSTGRES_*`, `RABBITMQ_DEFAULT_*`, `RABBITMQ_VHOST`, migration/bootstrap/producer URLs, RabbitMQ management URL, `RABBITMQ_POLICY_*` (dedicated management URL/account, audit file, managed policy/delayed-retry settings, ownership allowlist, approved queues, approval reference), `KEYCLOAK_BOOTSTRAP_ADMIN_*`, `KEYCLOAK_CONFIG_ADMIN_*` and `GRAFANA_ADMIN_*`. Compose maps only `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` to Grafana's `GF_SECURITY_ADMIN_USER` / `GF_SECURITY_ADMIN_PASSWORD`; it is not mounted wholesale. |
 
 - **Shared keys:** `NODE_ENV`, `DB_BOOTSTRAP_CREATEDB` and
   `INGEST_TRANSACTION_TIMEOUT_MS` are runtime/operator settings, not operator

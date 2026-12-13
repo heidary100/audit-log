@@ -13,6 +13,11 @@ describe('state components', () => {
     expect(status).toHaveAttribute('aria-live', 'polite');
   });
 
+  it('LoadingState has a translated default label', () => {
+    render(<LoadingState />);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+  });
+
   it('EmptyState renders its title, description and optional action', () => {
     render(
       <EmptyState

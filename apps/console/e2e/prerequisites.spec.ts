@@ -186,7 +186,7 @@ test.describe('isolated development E2E prerequisites', () => {
     );
     expect(
       response.status(),
-      'Consumer metrics must return 200. Start `pnpm -C apps/api consumer:start` (metrics on 127.0.0.1:3101).',
+      'Consumer metrics must return 200. The Playwright webServer starts the attested consumer with metrics on 127.0.0.1:3103 (not the normal development consumer on 3101).',
     ).toBe(200);
     const body = await response.text();
     expect(

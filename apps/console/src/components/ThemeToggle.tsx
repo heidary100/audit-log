@@ -1,11 +1,13 @@
+import { useTranslation } from '../i18n/LanguageContext.js';
 import { useTheme } from '../theme/ThemeContext.js';
 import { MoonIcon, SunIcon } from './icons.js';
 import { Button } from './ui/Button.js';
 
 export function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
+  const { t } = useTranslation();
   const isDark = theme === 'dark';
-  const label = isDark ? 'Switch to light theme' : 'Switch to dark theme';
+  const label = isDark ? t('theme.toLight') : t('theme.toDark');
 
   return (
     <Button

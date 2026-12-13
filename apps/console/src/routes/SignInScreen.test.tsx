@@ -52,8 +52,9 @@ describe('SignInScreen', () => {
       }),
     );
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'The identity provider is unavailable.',
+      'Authentication could not be completed. Check the identity provider and try signing in again.',
     );
+    expect(screen.queryByText('The identity provider is unavailable.')).toBeNull();
   });
 
   it('renders the development bypass notice and copy', () => {

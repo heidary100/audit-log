@@ -1,16 +1,18 @@
 # Open Decision Register
 
 > **Document status:** Proposed — authoritative list of open and decided
-> organizational and technical decisions. Last revised 2026-12-08. R-05 and
-> C-06 are the decided register items; the M2 specification decisions
-> C-01–C-03, C-07–C-10, and the M3 specification decisions C-11–C-15 are
-> also recorded in §4. The M4 specification decisions D-M4-01–D-M4-21 are
-> approved for M4 development/synthetic-data scope in §5. All other items
-> remain open. Owners are recorded only where an existing document names one.
+> organizational and technical decisions. Last revised 2026-12-13 (added the
+> open `T14` signing-key lifecycle item for the policy-attestation protocol
+> core). R-05 and C-06 are the decided register items; the M2 specification
+> decisions C-01–C-03, C-07–C-10, and the M3 specification decisions
+> C-11–C-15 are also recorded in §4. The M4 specification decisions
+> D-M4-01–D-M4-21 are approved for M4 development/synthetic-data scope in §5.
+> All other items remain open. Owners are recorded only where an existing
+> document names one.
 
 This register replaces the open-question tables previously held in
 [mvp-scope.md §5](mvp-scope.md#5-open-questions). The identifiers O1–O8 and
-T1–T13 are unchanged. Findings R-*nn* come from the
+T1–T14 are unchanged. Findings R-*nn* come from the
 [2026-12-06 documentation review](reviews/documentation-review-2026-12-06.md);
 R-05 and C-06 have been decided and moved to §4, and the remaining findings
 are untriaged by the owner.
@@ -57,6 +59,7 @@ Decided by the organization, not by engineering
 | T11 | Quantitative NFR targets (latency, availability) | Measurable acceptance; load testing | Whole service | NFR-04 and NFR-05 are not testable | Before load testing or production *(derived)* | Not documented | Open question |
 | T12 | Major-version deprecation window | Lifecycle of v1 when v2 arrives | Event contract; producers | No policy when v2 is introduced | Before a second major version | Not documented | Open question |
 | T13 | Service and package naming ("centeralize" or "centralize") | Package, image and queue names | Repository; Phase 2 scaffold | Renaming after scaffolding is costlier | Before Phase 2 scaffolding *(derived)* | Owner | Open question |
+| T14 | Policy-attestation signing-key lifecycle: owner, custody, rotation authority, revocation, recovery and the Phase 2 authorization to wire the verifier into the consumer/API/Compose runtime | The Ed25519 key is the trust anchor for point-in-time policy evidence; an unowned or unrevocable key cannot be relied on | Policy-attestation protocol core; operator secret handling; Phase 2 runtime integration | Phase 1 can be accepted without it, but Phase 2 cannot claim a complete key lifecycle or a runtime policy gate | Before Phase 2 runtime integration and production use | Owner | Open question |
 
 ## 3. Raised by the 2026-12-06 documentation review (untriaged except owner-approved R-05 and C-06)
 
@@ -210,6 +213,42 @@ frozen design is a historical artifact and is not rewritten; the approved
 rows above and the explicit D-M4-16 approval govern implementation.
 
 ## 6. Maintenance
+
+### 6.1 Change note — bounded internal consumer failures (2026-12-12)
+
+The owner-approved `bounded-internal-consumer-failures` change adds a sixth
+delivery outcome for unexpected internal processing failures
+(`basic.reject(requeue=true)` bounded by the shared delivery limit), operator
+policy enumeration/merge with fail-closed stop rules, delayed retry
+(`failed`, 1000/30000 ms), an operator-only policy-management account and
+startup verification gate, and the sanitized internal-failure metric/log/alert.
+It does **not** close, reclassify or resolve T1, T5, O1, O2, R-02, R-03, T6 or
+T9, and it changes no ADR status (ADR-0003 remains Proposed). The corrected
+isolated RabbitMQ 4.4.1 suite uses a **classic** rejecting-DLQ fixture: the
+first dead-letter fills it, the second is retained in the quorum source, and
+after capacity is freed the dead-letter worker retries automatically at
+`dead_letter_worker_publisher_confirm_timeout` (default 180000 ms, about 179.3 s
+observed). The disposable harness configures 1000 ms via a temporary
+`advanced.config` and verifies `{ok,1000}`. The latest independent run observed
+11282 ms total settle window; the post-fix rerun observed 9011/1296 ms; earlier runs observed 9607/1800 ms, 7981/1413 ms,
+9124/1629 ms and 6350/399 ms (total / after-capacity). Across these observations
+the interval is roughly 6.3–11.3 s total and 0.4–1.9 s after capacity; the
+998 ms figure is a separate earlier restart observation. `{ok,1000}` is the
+authoritative configured timeout; all intervals include worker scheduling/stat
+detection and are not timeout measurements. The disposable test's total-window
+assertion is 30 s for scheduling/stat overhead; the post-capacity assertion
+stays 5 s. No broker restart, application restart or manual source re-drive
+occurred. An application restart is only an
+optional immediate-recovery operator action. At-least-once may duplicate;
+exactly-once is not claimed. A quorum `max-length` is a soft bound and can
+overshoot, so it is not a true rejecting fixture. The disposable harness uses a
+temporary host bind directory (a test-only fixture, removed after the run, not a
+production volume); a separate `docker restart` test preserved the pending
+transfer and both messages, and automatic recovery followed capacity release
+(998 ms separate earlier restart observation, no application restart). T6
+capacity/retention/access remains
+open, no decision is closed, and changing DLX/strategy/queue arguments while
+unconfirmed dead-letter messages exist requires an operator-safe procedure.
 
 - When an item is decided, record the decision (and the ADR, if any) here,
   move the row to a "Decided" table with date and decider, and update every

@@ -4,7 +4,12 @@ import { BATCH_INTEGRITY_CODES } from '../../api/types.js';
 import type { BadgeVariant } from '../../components/ui/Badge.js';
 import { Badge } from '../../components/ui/Badge.js';
 import { Timestamp } from '../../components/ui/Timestamp.js';
-import { batchInvariantWarnings } from '../../lib/batch-result.js';
+import { useTranslation } from '../../i18n/LanguageContext.js';
+import type { TranslationKey } from '../../i18n/dictionaries/en.js';
+import {
+  batchInvariantWarningKeys,
+  type BatchInvariantWarning,
+} from '../../lib/batch-result.js';
 import { localTimeZone } from '../../lib/timestamps.js';
 
 export interface BatchResultViewProps {
@@ -15,39 +20,48 @@ export interface BatchResultViewProps {
 
 interface StatusPresentation {
   readonly variant: BadgeVariant;
-  readonly description: string;
+  readonly descriptionKey: TranslationKey;
 }
 
 const STATUS: Record<string, StatusPresentation> = {
   IN_PROGRESS: {
     variant: 'info',
-    description:
-      'Items are still being observed; this batch has not completed and no success is implied.',
+    descriptionKey: 'batch.status.IN_PROGRESS.description',
   },
   INCOMPLETE: {
     variant: 'warning',
-    description:
-      'The staleness window elapsed with missing items; this batch is not complete or successful.',
+    descriptionKey: 'batch.status.INCOMPLETE.description',
   },
   COMPLETE: {
     variant: 'success',
-    description:
-      'The declared items were observed; the overall outcome below is final.',
+    descriptionKey: 'batch.status.COMPLETE.description',
   },
   INTEGRITY_ERROR: {
     variant: 'danger',
-    description:
-      'A consistency issue prevents a normal result. The normal outcome is suppressed by integrity issues, not merely pending.',
+    descriptionKey: 'batch.status.INTEGRITY_ERROR.description',
   },
 };
 
 const UNKNOWN_STATUS: StatusPresentation = {
   variant: 'neutral',
-  description:
-    'This status is not recognized by this console version; no completion, success or failure is inferred.',
+  descriptionKey: 'batch.status.unknown',
 };
 
 const KNOWN_INTEGRITY_CODES = new Set<string>(BATCH_INTEGRITY_CODES);
+
+const WARNING_KEYS: Record<BatchInvariantWarning, TranslationKey> = {
+  countsShape: 'batch.warning.countsShape',
+  countsSum: 'batch.warning.countsSum',
+  nonFinalDeclared: 'batch.warning.nonFinalDeclared',
+  nonFinalMissing: 'batch.warning.nonFinalMissing',
+  nonFinalOutcome: 'batch.warning.nonFinalOutcome',
+  issuesWithoutStatus: 'batch.warning.issuesWithoutStatus',
+  completeDeclared: 'batch.warning.completeDeclared',
+  completeMissing: 'batch.warning.completeMissing',
+  completeOutcome: 'batch.warning.completeOutcome',
+  integrityOutcome: 'batch.warning.integrityOutcome',
+  integrityIssues: 'batch.warning.integrityIssues',
+};
 
 function outcomeVariant(outcome: string): BadgeVariant {
   if (outcome === 'SUCCESS') return 'success';
@@ -67,13 +81,19 @@ function CountValue({
   readonly value: unknown;
   readonly nullable: boolean;
 }) {
+  const { t } = useTranslation();
+
   if (nullable && (value === null || value === undefined)) {
-    return <span className="text-muted-foreground">Not determined</span>;
+    return (
+      <span className="text-muted-foreground">{t('common.notDetermined')}</span>
+    );
   }
   if (typeof value === 'number' && Number.isFinite(value)) {
     return <span className="font-mono text-xs">{String(value)}</span>;
   }
-  return <span className="text-destructive">Unexpected value</span>;
+  return (
+    <span className="text-destructive">{t('common.unexpectedValue')}</span>
+  );
 }
 
 function Section({
@@ -139,26 +159,26 @@ function Fields({ children }: { readonly children: ReactNode }) {
 }
 
 function Outcome({ result }: { readonly result: BatchResult }) {
+  const { t } = useTranslation();
+
   if (result.status === 'INTEGRITY_ERROR') {
     return (
       <p className="text-sm text-muted-foreground">
-        The normal overall outcome is suppressed by the integrity issues below;
-        it is not pending and must not be read as success.
+        {t('batch.outcome.integritySuppressed')}
       </p>
     );
   }
   if (result.status === 'IN_PROGRESS' || result.status === 'INCOMPLETE') {
     return (
       <p className="text-sm text-muted-foreground">
-        An overall outcome is not defined for a batch that is still in progress
-        or incomplete.
+        {t('batch.outcome.notDefined')}
       </p>
     );
   }
   if (result.status !== 'COMPLETE') {
     return (
       <p className="text-sm text-muted-foreground">
-        An overall outcome is not shown for an unrecognized status.
+        {t('batch.outcome.unrecognized')}
       </p>
     );
   }
@@ -166,26 +186,29 @@ function Outcome({ result }: { readonly result: BatchResult }) {
   if (outcome === null || outcome === undefined) {
     return (
       <p className="text-sm text-muted-foreground">
-        The API did not return an overall outcome for this complete batch.
+        {t('batch.outcome.missing')}
       </p>
     );
   }
   if (typeof outcome !== 'string') {
     return (
       <p className="text-sm text-muted-foreground">
-        The returned overall outcome has an unexpected shape.
+        {t('batch.outcome.unexpected')}
       </p>
     );
   }
   return (
     <span className="inline-flex items-center gap-2">
       <Badge variant={outcomeVariant(outcome)}>{outcome}</Badge>
-      <span className="text-sm text-muted-foreground">Overall outcome</span>
+      <span className="text-sm text-muted-foreground">
+        {t('batch.outcome.label')}
+      </span>
     </span>
   );
 }
 
 function IntegrityIssue({ issue }: { readonly issue: unknown }) {
+  const { t } = useTranslation();
   const record = isRecord(issue) ? issue : {};
   const rawCode = record['code'];
   const code = typeof rawCode === 'string' ? rawCode : null;
@@ -197,15 +220,16 @@ function IntegrityIssue({ issue }: { readonly issue: unknown }) {
       <div className="flex flex-wrap items-center gap-2">
         {code === null ? (
           <span className="text-sm text-muted-foreground">
-            Unrecognized integrity issue
+            {t('batch.integrity.unrecognized')}
           </span>
         ) : (
           <Badge variant={known ? 'info' : 'neutral'}>
-            {known ? code : `${code} (unrecognized)`}
+            {known ? code : t('batch.integrity.unrecognizedCode', { code })}
           </Badge>
         )}
         <span className="text-xs text-muted-foreground">
-          Count: <CountValue value={count} nullable={false} />
+          {t('batch.integrity.count')}{' '}
+          <CountValue value={count} nullable={false} />
         </span>
       </div>
       {typeof detail === 'string' ? (
@@ -221,34 +245,39 @@ function IntegrityIssue({ issue }: { readonly issue: unknown }) {
  * rejection payload is invented.
  */
 export function BatchResultView({ result, timeZone }: BatchResultViewProps) {
+  const { t } = useTranslation();
   const zone = timeZone ?? localTimeZone();
   const status = Object.hasOwn(STATUS, result.status)
     ? STATUS[result.status]!
     : UNKNOWN_STATUS;
-  const warnings = batchInvariantWarnings(result);
+  const warnings = batchInvariantWarningKeys(result).map((code) =>
+    t(WARNING_KEYS[code]),
+  );
 
   return (
     <div className="space-y-4">
       <Section
         id="batch-identity"
-        title="Batch identity"
-        description="Derived from stored events and attributed ingestion rejections."
+        title={t('batch.identity.title')}
+        description={t('batch.identity.description')}
       >
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={status.variant}>{result.status}</Badge>
-          <p className="text-sm text-muted-foreground">{status.description}</p>
+          <p className="text-sm text-muted-foreground">
+            {t(status.descriptionKey)}
+          </p>
         </div>
         <div className="mt-3">
           <Fields>
-            <Field label="Producer" mono>
+            <Field label={t('detail.field.producer')} mono>
               {typeof result.producerId === 'string' && result.producerId.length > 0
                 ? result.producerId
-                : 'Unexpected value'}
+                : t('common.unexpectedValue')}
             </Field>
-            <Field label="Batch ID" mono>
+            <Field label={t('detail.field.batchId')} mono>
               {typeof result.batchId === 'string' && result.batchId.length > 0
                 ? result.batchId
-                : 'Unexpected value'}
+                : t('common.unexpectedValue')}
             </Field>
           </Fields>
         </div>
@@ -260,43 +289,42 @@ export function BatchResultView({ result, timeZone }: BatchResultViewProps) {
           className="rounded-lg border border-warning/40 bg-warning/10 p-3"
         >
           <p className="text-sm font-medium text-foreground">
-            Returned data is inconsistent with the contract
+            {t('batch.warnings.title')}
           </p>
-          <ul className="mt-1 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+          <ul className="mt-1 list-disc space-y-1 ps-5 text-xs text-muted-foreground">
             {warnings.map((warning) => (
               <li key={warning}>{warning}</li>
             ))}
           </ul>
           <p className="mt-1 text-xs text-muted-foreground">
-            Values are displayed as returned; the console does not recompute
-            them.
+            {t('batch.warnings.note')}
           </p>
         </div>
       ) : null}
 
-      <Section id="batch-outcome" title="Overall outcome">
+      <Section id="batch-outcome" title={t('batch.outcome.title')}>
         <Outcome result={result} />
       </Section>
 
       <Section
         id="batch-counts"
-        title="Counts"
-        description="Only the declared total and missing count may be null. No total is invented."
+        title={t('batch.counts.title')}
+        description={t('batch.counts.description')}
       >
         <Fields>
-          <Field label="Declared total">
+          <Field label={t('batch.count.declaredTotal')}>
             <CountValue value={result.declaredTotal} nullable />
           </Field>
-          <Field label="Observed count">
+          <Field label={t('batch.count.observedCount')}>
             <CountValue value={result.observedCount} nullable={false} />
           </Field>
-          <Field label="Succeeded count">
+          <Field label={t('batch.count.succeededCount')}>
             <CountValue value={result.succeededCount} nullable={false} />
           </Field>
-          <Field label="Failed count">
+          <Field label={t('batch.count.failedCount')}>
             <CountValue value={result.failedCount} nullable={false} />
           </Field>
-          <Field label="Missing count">
+          <Field label={t('batch.count.missingCount')}>
             <CountValue value={result.missingCount} nullable />
           </Field>
         </Fields>
@@ -304,12 +332,12 @@ export function BatchResultView({ result, timeZone }: BatchResultViewProps) {
 
       <Section
         id="batch-integrity"
-        title="Integrity issues"
-        description="Every returned issue is shown in API order; rejection payloads and hashes are never displayed."
+        title={t('batch.integrity.title')}
+        description={t('batch.integrity.description')}
       >
         {result.integrityIssues.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No integrity issue was reported.
+            {t('batch.integrity.none')}
           </p>
         ) : (
           <ul className="space-y-2">
@@ -322,20 +350,20 @@ export function BatchResultView({ result, timeZone }: BatchResultViewProps) {
 
       <Section
         id="batch-timestamps"
-        title="Timestamps"
-        description="First and last occurred/received bounds from the stored items."
+        title={t('batch.timestamps.title')}
+        description={t('batch.timestamps.description')}
       >
         <Fields>
-          <Field label="First occurred at">
+          <Field label={t('batch.timestamps.firstOccurredAt')}>
             <Timestamp value={result.firstOccurredAt} timeZone={zone} />
           </Field>
-          <Field label="Last occurred at">
+          <Field label={t('batch.timestamps.lastOccurredAt')}>
             <Timestamp value={result.lastOccurredAt} timeZone={zone} />
           </Field>
-          <Field label="First received at">
+          <Field label={t('batch.timestamps.firstReceivedAt')}>
             <Timestamp value={result.firstReceivedAt} timeZone={zone} />
           </Field>
-          <Field label="Last received at">
+          <Field label={t('batch.timestamps.lastReceivedAt')}>
             <Timestamp value={result.lastReceivedAt} timeZone={zone} />
           </Field>
         </Fields>

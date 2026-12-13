@@ -22,36 +22,39 @@ import {
   localDateTimeToUtc,
   toDateTimeLocalValue,
 } from '../../lib/date-time.js';
+import type { TranslationKey } from '../../i18n/dictionaries/en.js';
 
-export const FILTER_LABELS: Record<EventFilterName, string> = {
-  from: 'Occurred from',
-  to: 'Occurred to',
-  receivedFrom: 'Received from',
-  receivedTo: 'Received to',
-  category: 'Category',
-  action: 'Action',
-  outcome: 'Outcome',
-  producerId: 'Producer',
-  sourceProduct: 'Source product',
-  sourceEnvironment: 'Source environment',
-  actorType: 'Actor type',
-  actorId: 'Actor ID',
-  entityType: 'Entity type',
-  entityId: 'Entity ID',
-  batchId: 'Batch ID',
-  requestId: 'Request ID',
-  correlationId: 'Correlation ID',
+export const FILTER_LABEL_KEYS: Record<EventFilterName, TranslationKey> = {
+  from: 'filters.field.from',
+  to: 'filters.field.to',
+  receivedFrom: 'filters.field.receivedFrom',
+  receivedTo: 'filters.field.receivedTo',
+  category: 'filters.field.category',
+  action: 'filters.field.action',
+  outcome: 'filters.field.outcome',
+  producerId: 'filters.field.producerId',
+  sourceProduct: 'filters.field.sourceProduct',
+  sourceEnvironment: 'filters.field.sourceEnvironment',
+  actorType: 'filters.field.actorType',
+  actorId: 'filters.field.actorId',
+  entityType: 'filters.field.entityType',
+  entityId: 'filters.field.entityId',
+  batchId: 'filters.field.batchId',
+  requestId: 'filters.field.requestId',
+  correlationId: 'filters.field.correlationId',
 };
 
-export const FILTER_PLACEHOLDERS: Partial<Record<EventFilterName, string>> = {
-  producerId: 'admin-console-dev',
-  sourceProduct: 'admin-console',
-  actorId: 'Canonical actor ID',
-  entityType: 'user',
-  entityId: 'Entity identifier',
-  batchId: '00000000-0000-4000-8000-000000000000',
-  requestId: 'Request correlation reference',
-  correlationId: 'Correlation reference',
+export const FILTER_PLACEHOLDER_KEYS: Partial<
+  Record<EventFilterName, TranslationKey>
+> = {
+  producerId: 'filters.placeholder.producerId',
+  sourceProduct: 'filters.placeholder.sourceProduct',
+  actorId: 'filters.placeholder.actorId',
+  entityType: 'filters.placeholder.entityType',
+  entityId: 'filters.placeholder.entityId',
+  batchId: 'filters.placeholder.batchId',
+  requestId: 'filters.placeholder.requestId',
+  correlationId: 'filters.placeholder.correlationId',
 };
 
 export const FILTER_ENUM_OPTIONS: Partial<
@@ -79,6 +82,20 @@ export interface FilterBuildError {
   readonly field: EventFilterName | 'order' | 'limit' | 'form';
   readonly message: string;
 }
+
+export interface FilterErrorMessages {
+  readonly dstNonexistent: string;
+  readonly invalidLocalDateTime: string;
+  readonly invalidLimit: string;
+}
+
+/** English defaults keep the library independent from the React language context. */
+export const ENGLISH_FILTER_ERRORS: FilterErrorMessages = {
+  dstNonexistent:
+    'This local time does not exist because of the daylight-saving transition.',
+  invalidLocalDateTime: 'Enter a valid local date and time.',
+  invalidLimit: 'Page size must be an integer between 1 and 200.',
+};
 
 export type FilterBuildResult =
   | { readonly ok: true; readonly state: EventQueryState }
@@ -128,6 +145,7 @@ function filterError(
 export function buildQueryFromDraft(
   draft: FilterDraft,
   timeZone: string,
+  messages: FilterErrorMessages = ENGLISH_FILTER_ERRORS,
 ): FilterBuildResult {
   const filters: Record<string, string | undefined> = {};
   for (const name of EVENT_FILTER_PARAM_NAMES) {
@@ -144,8 +162,8 @@ export function buildQueryFromDraft(
         return filterError(
           name,
           converted.reason === 'nonexistent'
-            ? 'This local time does not exist because of the daylight-saving transition.'
-            : 'Enter a valid local date and time.',
+            ? messages.dstNonexistent
+            : messages.invalidLocalDateTime,
         );
       }
       filters[name] = converted.utc;
@@ -163,7 +181,7 @@ export function buildQueryFromDraft(
   ) {
     return filterError(
       'limit',
-      'Page size must be an integer between 1 and 200.',
+      messages.invalidLimit,
     );
   }
 

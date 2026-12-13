@@ -20,6 +20,26 @@ export interface OutageLog {
   readonly paused: boolean;
 }
 
+export type InternalFailurePhase = 'processing' | 'settlement';
+
+export type InternalFailureSettlement =
+  | 'rejected'
+  | 'channel_unavailable'
+  | 'reject_failed'
+  | 'ack_failed'
+  | 'settlement_failed';
+
+/**
+ * Fully bounded internal-failure event. It deliberately accepts no exception
+ * message, error name, stack, SQL text, header, body, token or producer field.
+ */
+export interface InternalFailureLog {
+  readonly phase: InternalFailurePhase;
+  readonly settlement: InternalFailureSettlement;
+  readonly deliveryCount?: number;
+  readonly redelivered?: boolean;
+}
+
 /**
  * C-12/O2 operational query log: method, route template, status and duration
  * only. No subject, token, query value or result count is accepted.
@@ -35,6 +55,7 @@ export interface SafeLogger {
   securityAlert(alert: SecurityAlert): void;
   rejection(log: RejectionLog): void;
   outage(log: OutageLog): void;
+  internalFailure(log: InternalFailureLog): void;
   query(log: QueryLog): void;
 }
 
@@ -84,6 +105,19 @@ export class NestSafeLogger implements SafeLogger {
   outage(log: OutageLog): void {
     this.logger.error(
       { event: 'ingestion_outage', cause: log.cause, paused: log.paused },
+      'Ingestion',
+    );
+  }
+
+  internalFailure(log: InternalFailureLog): void {
+    this.logger.error(
+      {
+        event: 'ingestion_internal_failure',
+        phase: log.phase,
+        settlement: log.settlement,
+        ...(log.deliveryCount === undefined ? {} : { deliveryCount: log.deliveryCount }),
+        ...(log.redelivered === undefined ? {} : { redelivered: log.redelivered }),
+      },
       'Ingestion',
     );
   }

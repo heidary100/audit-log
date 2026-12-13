@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PolicyAttestationV1",
+  "description": "Canonical, language-independent contract for the policy-attestation protocol documents: a consumer challenge and the verifier-signed success/failure attestation. One file per major version. The runtime validators in apps/api/src/broker/policy-attestation.ts enforce semantic rules the schema cannot express (expiry ordering, maximum challenge lifetime, nonce byte length, signature byte length, Base64URL canonical form and binding equality). No $id is declared yet; publication is an operations decision.",
+  "$comment": "Rules the schema cannot express and the runtime enforces: challenge.expiresAt must be after issuedAt and within MAX_POLICY_CHALLENGE_LIFETIME_MS; attestation.expiresAt must be after issuedAt and no later than the signed TTL; failure.reason must be one of the bounded enum values; success must carry a non-null observed binding; a signed failure is bound to the challenge's expected binding; verification checks the Ed25519 signature over the canonical unsigned payload.",
+  "$defs": {
+    "uuidV4": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    },
+    "canonicalTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "boundedText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001f\\u007f\\u0085\\u2028\\u2029\\p{Cf}]*$"
+    },
+    "safeIdentifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+    },
+    "keyId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "nonce": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$"
+    },
+    "signature": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{86}$"
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "environment",
+        "brokerCluster",
+        "vhost",
+        "queue",
+        "policyFingerprint"
+      ],
+      "properties": {
+        "environment": {
+          "$ref": "#/$defs/boundedText"
+        },
+        "brokerCluster": {
+          "$ref": "#/$defs/boundedText"
+        },
+        "vhost": {
+          "$ref": "#/$defs/boundedText"
+        },
+        "queue": {
+          "$ref": "#/$defs/boundedText"
+        },
+        "policyFingerprint": {
+          "$ref": "#/$defs/boundedText"
+        }
+      }
+    },
+    "challenge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "challengeId",
+        "nonce",
+        "consumerInstanceId",
+        "replicaId",
+        "expected",
+        "issuedAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "schema": {
+          "const": "policy-challenge.v1"
+        },
+        "challengeId": {
+          "$ref": "#/$defs/uuidV4"
+        },
+        "nonce": {
+          "$ref": "#/$defs/nonce"
+        },
+        "consumerInstanceId": {
+          "$ref": "#/$defs/uuidV4"
+        },
+        "replicaId": {
+          "$ref": "#/$defs/safeIdentifier"
+        },
+        "expected": {
+          "$ref": "#/$defs/binding"
+        },
+        "issuedAt": {
+          "$ref": "#/$defs/canonicalTimestamp"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/canonicalTimestamp"
+        }
+      }
+    },
+    "attestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "attestationId",
+        "challengeId",
+        "nonce",
+        "consumerInstanceId",
+        "replicaId",
+        "sequence",
+        "result",
+        "expected",
+        "observed",
+        "keyId",
+        "issuedAt",
+        "expiresAt",
+        "signature"
+      ],
+      "properties": {
+        "schema": {
+          "const": "policy-attestation.v1"
+        },
+        "attestationId": {
+          "$ref": "#/$defs/uuidV4"
+        },
+        "challengeId": {
+          "$ref": "#/$defs/uuidV4"
+        },
+        "nonce": {
+          "$ref": "#/$defs/nonce"
+        },
+        "consumerInstanceId": {
+          "$ref": "#/$defs/uuidV4"
+        },
+        "replicaId": {
+          "$ref": "#/$defs/safeIdentifier"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "result": {
+          "enum": ["success", "failure"]
+        },
+        "reason": {
+          "enum": [
+            "broker_unreachable",
+            "verification_timeout",
+            "verification_error",
+            "binding_mismatch",
+            "policy_missing",
+            "policy_mismatch",
+            "fingerprint_mismatch"
+          ]
+        },
+        "expected": {
+          "$ref": "#/$defs/binding"
+        },
+        "observed": {
+          "anyOf": [
+            { "$ref": "#/$defs/binding" },
+            { "type": "null" }
+          ]
+        },
+        "keyId": {
+          "$ref": "#/$defs/keyId"
+        },
+        "issuedAt": {
+          "$ref": "#/$defs/canonicalTimestamp"
+        },
+        "expiresAt": {
+          "$ref": "#/$defs/canonicalTimestamp"
+        },
+        "signature": {
+          "$ref": "#/$defs/signature"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "result": { "const": "success" } },
+            "required": ["result"]
+          },
+          "then": {
+            "properties": {
+              "reason": false,
+              "observed": { "$ref": "#/$defs/binding" }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "result": { "const": "failure" } },
+            "required": ["result"]
+          },
+          "then": {
+            "required": ["reason"]
+          }
+        }
+      ]
+    }
+  }
+}

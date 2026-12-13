@@ -1,5 +1,5 @@
 /**
- * Operator-only RabbitMQ bootstrap. Creates the three development accounts,
+ * Operator-only RabbitMQ bootstrap. Creates the four development accounts,
  * permissions and the pre-provisioned topology idempotently. Never deletes a
  * shared resource. All policy lives in covered src/broker modules.
  */

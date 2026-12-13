@@ -17,6 +17,7 @@ import { LoadingState } from '../components/states/LoadingState.js';
 import { UnauthorizedState } from '../components/states/UnauthorizedState.js';
 import { EventDetailView } from '../features/events/EventDetailView.js';
 import { RateLimitedState } from '../features/events/RateLimitedState.js';
+import { useTranslation } from '../i18n/LanguageContext.js';
 import { isCanonicalUuid, isStoredEventResponse } from '../lib/event-response.js';
 
 type DetailState =
@@ -30,12 +31,13 @@ type DetailState =
   | { status: 'ready'; stored: StoredEvent };
 
 function BackToEvents() {
+  const { t } = useTranslation();
   return (
     <Link
       to="/events"
       className="rounded border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      ← Back to events
+      {t('detail.back')}
     </Link>
   );
 }
@@ -47,13 +49,14 @@ function BackToEvents() {
  */
 export function EventDetailRoute() {
   const { eventId } = useParams<{ eventId: string }>();
+  const { t } = useTranslation();
   const valid = eventId !== undefined && isCanonicalUuid(eventId);
 
   return (
     <section className="mx-auto max-w-4xl">
       <PageHeader
-        title="Event detail"
-        description="Stored event envelope and canonical payload. Read-only."
+        title={t('detail.title')}
+        description={t('detail.description')}
         badge={<BackToEvents />}
       />
 
@@ -61,8 +64,8 @@ export function EventDetailRoute() {
         <EventDetailLoader key={eventId} eventId={eventId} />
       ) : (
         <EmptyState
-          title="Invalid event identifier"
-          description="The event identifier in this URL is not a canonical UUID, so no request was sent to the audit API."
+          title={t('detail.invalidTitle')}
+          description={t('detail.invalidDescription')}
           action={<BackToEvents />}
         />
       )}
@@ -72,6 +75,7 @@ export function EventDetailRoute() {
 
 function EventDetailLoader({ eventId }: { eventId: string }) {
   const { client, logout, login, isDevelopmentBypass, dataEpoch } = useAuth();
+  const { t } = useTranslation();
   const [state, setState] = useState<DetailState>({ status: 'loading' });
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -112,19 +116,19 @@ function EventDetailLoader({ eventId }: { eventId: string }) {
           message:
             error instanceof ApiError
               ? error.message
-              : 'Unexpected error while loading the event.',
+              : t('detail.unexpectedError'),
         });
       });
 
     return () => controller.abort();
-  }, [client, eventId, reloadKey, dataEpoch]);
+  }, [client, eventId, reloadKey, dataEpoch, t]);
 
   const retry = useCallback(() => setReloadKey((key) => key + 1), []);
 
   return (
     <>
       {state.status === 'loading' ? (
-        <LoadingState label="Loading event…" />
+        <LoadingState label={t('detail.loading')} />
       ) : null}
 
       {state.status === 'forbidden' ? (
@@ -141,8 +145,8 @@ function EventDetailLoader({ eventId }: { eventId: string }) {
 
       {state.status === 'not-found' ? (
         <EmptyState
-          title="Event not found"
-          description="This event is not in hot storage, or the identifier is unknown."
+          title={t('detail.notFoundTitle')}
+          description={t('detail.notFoundDescription')}
           action={<BackToEvents />}
         />
       ) : null}
@@ -153,15 +157,15 @@ function EventDetailLoader({ eventId }: { eventId: string }) {
 
       {state.status === 'malformed' ? (
         <ErrorState
-          title="Unexpected event response"
-          message="The audit API returned a response that is not a stored event. No event data was displayed."
+          title={t('detail.malformedTitle')}
+          message={t('detail.malformedMessage')}
           onRetry={retry}
         />
       ) : null}
 
       {state.status === 'error' ? (
         <ErrorState
-          title="Could not load the event"
+          title={t('detail.errorTitle')}
           message={state.message}
           onRetry={retry}
         />

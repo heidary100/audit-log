@@ -90,6 +90,7 @@ describe.skipIf(!integrationEnabled)('vertical slice and mandatory invalid matri
         logs.push(JSON.stringify(log));
       },
       outage: () => undefined,
+      internalFailure: () => undefined,
       query: () => undefined,
     };
     processor = new MessageProcessor({

@@ -24,6 +24,10 @@ import { Button } from '../components/ui/Button.js';
 import { BatchResultView } from '../features/batches/BatchResultView.js';
 import { RateLimitedState } from '../features/events/RateLimitedState.js';
 import {
+  useTranslation,
+  type Translate,
+} from '../i18n/LanguageContext.js';
+import {
   isBatchResultResponse,
   isValidProducerId,
 } from '../lib/batch-result.js';
@@ -43,18 +47,18 @@ type BatchState =
 const INPUT_CLASS =
   'h-9 w-full rounded-md border border-border bg-background px-2 font-mono text-sm text-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-function producerError(value: string): string | undefined {
-  if (value.length === 0) return 'Enter the producer identifier.';
+function producerError(value: string, t: Translate): string | undefined {
+  if (value.length === 0) return t('batches.producerRequired');
   if (!isValidProducerId(value)) {
-    return 'The producer identifier must be 1–64 lowercase letters, digits or dashes and start with a letter or digit.';
+    return t('batches.producerInvalid');
   }
   return undefined;
 }
 
-function batchError(value: string): string | undefined {
-  if (value.length === 0) return 'Enter the batch UUID.';
+function batchError(value: string, t: Translate): string | undefined {
+  if (value.length === 0) return t('batches.batchRequired');
   if (!isCanonicalUuid(value)) {
-    return 'The batch identifier must be a canonical lowercase UUID.';
+    return t('batches.batchInvalid');
   }
   return undefined;
 }
@@ -67,6 +71,7 @@ function BatchLookupForm({
   readonly initialBatchId: string;
 }) {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const formId = useId();
   const [producerId, setProducerId] = useState(initialProducerId);
   const [batchId, setBatchId] = useState(initialBatchId);
@@ -78,8 +83,8 @@ function BatchLookupForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const next: { producer?: string; batch?: string } = {};
-    const producerMessage = producerError(producerId);
-    const batchMessage = batchError(batchId);
+    const producerMessage = producerError(producerId, t);
+    const batchMessage = batchError(batchId, t);
     if (producerMessage !== undefined) next.producer = producerMessage;
     if (batchMessage !== undefined) next.batch = batchMessage;
     setErrors(next);
@@ -91,7 +96,7 @@ function BatchLookupForm({
 
   return (
     <form
-      aria-label="Batch lookup"
+      aria-label={t('batches.formLabel')}
       className="mb-4 rounded-lg border border-border bg-card p-4"
       onSubmit={submit}
       noValidate
@@ -102,7 +107,7 @@ function BatchLookupForm({
             htmlFor={`${formId}-producer`}
             className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
           >
-            Producer ID
+            {t('batches.producerLabel')}
           </label>
           <input
             id={`${formId}-producer`}
@@ -140,7 +145,7 @@ function BatchLookupForm({
             htmlFor={`${formId}-batch`}
             className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
           >
-            Batch ID
+            {t('batches.batchLabel')}
           </label>
           <input
             id={`${formId}-batch`}
@@ -173,11 +178,10 @@ function BatchLookupForm({
         </div>
       </div>
       <div className="mt-3">
-        <Button type="submit">Look up batch</Button>
+        <Button type="submit">{t('batches.submit')}</Button>
       </div>
       <p className="mt-3 text-[11px] text-muted-foreground">
-        The lookup is shareable: both identifiers are encoded in the URL. Batch
-        results are derived at request time; there is no batch list.
+        {t('batches.shareNote')}
       </p>
     </form>
   );
@@ -189,6 +193,7 @@ export function BatchesRoute() {
     producerId: string;
     batchId: string;
   }>();
+  const { t } = useTranslation();
   const hasLookup = producerId !== undefined && batchId !== undefined;
   const lookup =
     producerId !== undefined &&
@@ -201,8 +206,8 @@ export function BatchesRoute() {
   return (
     <section className="mx-auto max-w-4xl">
       <PageHeader
-        title="Batch result"
-        description="Read-only derived batch outcome from stored events and attributed rejections."
+        title={t('batches.title')}
+        description={t('batches.description')}
       />
 
       <BatchLookupForm
@@ -213,15 +218,15 @@ export function BatchesRoute() {
 
       {!hasLookup ? (
         <EmptyState
-          title="Look up a batch"
-          description="Enter the trusted producer identifier and the canonical batch UUID to see the derived result. There is no batch list."
+          title={t('batches.emptyTitle')}
+          description={t('batches.emptyDescription')}
         />
       ) : null}
 
       {hasLookup && lookup === null ? (
         <ErrorState
-          title="Invalid batch lookup"
-          message="The producer or batch identifier in this URL is not canonical, so no request was sent to the audit API. Correct the values above and look up the batch again."
+          title={t('batches.invalidTitle')}
+          message={t('batches.invalidMessage')}
         />
       ) : null}
 
@@ -244,6 +249,7 @@ function BatchResultLoader({
   readonly batchId: string;
 }) {
   const { client, logout, login, isDevelopmentBypass, dataEpoch } = useAuth();
+  const { t } = useTranslation();
   const [state, setState] = useState<BatchState>({ status: 'loading' });
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -284,19 +290,19 @@ function BatchResultLoader({
           message:
             error instanceof ApiError
               ? error.message
-              : 'Unexpected error while loading the batch result.',
+              : t('batches.unexpectedError'),
         });
       });
 
     return () => controller.abort();
-  }, [client, producerId, batchId, reloadKey, dataEpoch]);
+  }, [client, producerId, batchId, reloadKey, dataEpoch, t]);
 
   const retry = useCallback(() => setReloadKey((key) => key + 1), []);
 
   return (
     <>
       {state.status === 'loading' ? (
-        <LoadingState label="Loading batch result…" />
+        <LoadingState label={t('batches.loading')} />
       ) : null}
 
       {state.status === 'forbidden' ? (
@@ -313,8 +319,8 @@ function BatchResultLoader({
 
       {state.status === 'not-found' ? (
         <EmptyState
-          title="Batch not found"
-          description="No stored items or attributed rejections were found for this producer and batch. Correct the identifiers above and try again."
+          title={t('batches.notFoundTitle')}
+          description={t('batches.notFoundDescription')}
         />
       ) : null}
 
@@ -324,15 +330,15 @@ function BatchResultLoader({
 
       {state.status === 'malformed' ? (
         <ErrorState
-          title="Unexpected batch response"
-          message="The audit API returned a response that is not a batch result. No batch data was displayed."
+          title={t('batches.malformedTitle')}
+          message={t('batches.malformedMessage')}
           onRetry={retry}
         />
       ) : null}
 
       {state.status === 'error' ? (
         <ErrorState
-          title="Could not load the batch result"
+          title={t('batches.errorTitle')}
           message={state.message}
           onRetry={retry}
         />

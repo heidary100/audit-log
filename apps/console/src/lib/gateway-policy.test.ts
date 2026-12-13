@@ -13,6 +13,7 @@ describe('production gateway policy', () => {
   it('builds a document CSP with the configured Keycloak origin and no framing', () => {
     const csp = productionDocumentCsp(KEYCLOAK);
     expect(csp).toContain(`connect-src 'self' ${KEYCLOAK}`);
+    expect(csp).toContain(`frame-src 'self' ${KEYCLOAK}`);
     expect(csp).toContain(`form-action 'self' ${KEYCLOAK}`);
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("object-src 'none'");

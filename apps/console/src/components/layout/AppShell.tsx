@@ -1,15 +1,18 @@
 import { Outlet } from 'react-router-dom';
+import { useTranslation } from '../../i18n/LanguageContext.js';
 import { Header } from './Header.js';
 import { Sidebar } from './Sidebar.js';
 
 export function AppShell() {
+  const { t } = useTranslation();
+
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-20 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:text-primary-foreground"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-3 focus:top-3 focus:z-20 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:text-primary-foreground"
       >
-        Skip to content
+        {t('nav.skipToContent')}
       </a>
       <Header />
       <div className="flex flex-1 flex-col md:flex-row">

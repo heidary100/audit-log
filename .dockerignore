@@ -30,6 +30,8 @@ dist
 **/dist
 dist-test
 **/dist-test
+dist-runtime
+**/dist-runtime
 build
 **/build
 coverage

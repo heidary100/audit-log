@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { RateLimitedError } from '../../api/errors.js';
 import { Button } from '../../components/ui/Button.js';
+import { useTranslation } from '../../i18n/LanguageContext.js';
 
 export interface RateLimitedStateProps {
   readonly error: RateLimitedError;
@@ -16,6 +17,7 @@ export const RATE_LIMIT_DISPLAY_CAP_SECONDS = 60;
  * countdown.
  */
 export function RateLimitedState({ error, onRetry }: RateLimitedStateProps) {
+  const { t } = useTranslation();
   const seconds =
     error.retryAfterSeconds === null
       ? null
@@ -39,14 +41,14 @@ export function RateLimitedState({ error, onRetry }: RateLimitedStateProps) {
       className="flex flex-col items-center justify-center gap-3 rounded-lg border border-warning/40 bg-warning/10 px-6 py-16 text-center"
     >
       <h2 className="text-base font-semibold text-foreground">
-        Too many audit requests
+        {t('rateLimit.title')}
       </h2>
       <p className="max-w-md text-sm text-muted-foreground">
         {seconds === null
-          ? 'The audit API is rate limiting this browser. Wait a moment, then retry.'
+          ? t('rateLimit.waitUnknown')
           : remaining > 0
-            ? `The audit API asked this browser to wait. You can retry in ${String(remaining)} seconds.`
-            : 'The requested retry window has elapsed. You can retry now.'}
+            ? t('rateLimit.waitSeconds', { seconds: remaining })
+            : t('rateLimit.elapsed')}
       </p>
       <Button
         variant="outline"
@@ -54,7 +56,7 @@ export function RateLimitedState({ error, onRetry }: RateLimitedStateProps) {
         onClick={onRetry}
         disabled={seconds !== null && remaining > 0}
       >
-        Try again
+        {t('common.tryAgain')}
       </Button>
     </div>
   );

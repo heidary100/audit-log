@@ -49,6 +49,38 @@ describe('NestSafeLogger', () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
+  it('logs only bounded internal-failure fields and never an error message', () => {
+    const error = vi.fn();
+    const logger = new NestSafeLogger({ warn: vi.fn(), error });
+
+    logger.internalFailure({
+      phase: 'processing',
+      settlement: 'rejected',
+      deliveryCount: 4,
+      redelivered: true,
+    });
+    logger.internalFailure({ phase: 'settlement', settlement: 'ack_failed' });
+
+    expect(error).toHaveBeenNthCalledWith(
+      1,
+      {
+        event: 'ingestion_internal_failure',
+        phase: 'processing',
+        settlement: 'rejected',
+        deliveryCount: 4,
+        redelivered: true,
+      },
+      'Ingestion',
+    );
+    expect(error).toHaveBeenNthCalledWith(
+      2,
+      { event: 'ingestion_internal_failure', phase: 'settlement', settlement: 'ack_failed' },
+      'Ingestion',
+    );
+    const serialized = JSON.stringify(error.mock.calls);
+    expect(serialized).not.toMatch(/password|token|secret|select |stack/i);
+  });
+
   it('logs only method, route template, status and duration for queries (C-12/O2)', () => {
     const warn = vi.fn();
     const logger = new NestSafeLogger({ warn, error: vi.fn() });

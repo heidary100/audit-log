@@ -21,6 +21,7 @@ export interface BrokerBootstrapConfig {
   readonly maxLength: number;
   readonly maxLengthBytes: number;
   readonly bootstrapAccount: BrokerAccount;
+  readonly policyManagerAccount: BrokerAccount;
   readonly producerAccount: BrokerAccount;
   readonly consumerAccount: BrokerAccount;
 }
@@ -40,6 +41,20 @@ export const CONSUMER_PERMISSIONS = {
   configure: '',
   write: '',
   read: '^audit\\.events$|^audit\\.events\\.ingest$',
+} as const;
+
+/**
+ * Dedicated policy-management account. It has the `policymaker` tag only (no
+ * administrator) and no vhost configure permission (`^$`). RabbitMQ's
+ * `policymaker` tag grants vhost-wide policy management, so the configure regex
+ * cannot narrow *which* policies the account may change; `^$` does prevent the
+ * account from creating/altering/deleting queues and exchanges. The disposable
+ * broker suite proves this boundary.
+ */
+export const POLICY_MANAGER_PERMISSIONS = {
+  configure: '^$',
+  write: '',
+  read: '',
 } as const;
 
 const ADMIN_PERMISSIONS = { configure: '.*', write: '.*', read: '.*' } as const;
@@ -224,6 +239,7 @@ export async function bootstrapBroker(
 
   const accounts = [
     config.bootstrapAccount,
+    config.policyManagerAccount,
     config.producerAccount,
     config.consumerAccount,
   ];
@@ -236,6 +252,12 @@ export async function bootstrapBroker(
     config,
     config.bootstrapAccount.username,
     ADMIN_PERMISSIONS,
+  );
+  await putPermissions(
+    adminClient,
+    config,
+    config.policyManagerAccount.username,
+    POLICY_MANAGER_PERMISSIONS,
   );
   await putPermissions(
     adminClient,

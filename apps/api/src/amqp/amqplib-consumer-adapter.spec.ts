@@ -35,6 +35,7 @@ function fakeChannel() {
     cancel: vi.fn(async () => ({ consumerTag: 'tag' })),
     ack: vi.fn(),
     nack: vi.fn(),
+    reject: vi.fn(),
     close: vi.fn(async () => undefined),
     on: vi.fn((event: string, handler: (...args: unknown[]) => void) => {
       handlers.set(event, handler);
@@ -91,6 +92,7 @@ describe('createAmqplibConsumerAdapter', () => {
       expect(delivery.deliveryCount).toBe(3);
       channel.ack(delivery);
       channel.nack(delivery, true);
+      channel.reject(delivery, true);
     });
     expect(tag).toBe('tag');
     fake.deliver(fakeMessage());
@@ -98,6 +100,7 @@ describe('createAmqplibConsumerAdapter', () => {
     expect(received).toHaveLength(1);
     expect(fake.mock.ack).toHaveBeenCalledOnce();
     expect(fake.mock.nack).toHaveBeenCalledWith(expect.anything(), false, true);
+    expect(fake.mock.reject).toHaveBeenCalledWith(expect.anything(), true);
 
     await channel.cancel('tag');
     await channel.close();

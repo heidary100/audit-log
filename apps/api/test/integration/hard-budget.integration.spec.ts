@@ -61,6 +61,7 @@ describe.skipIf(!integrationEnabled)('hard-budget startup gate and operator reco
       securityAlert: () => undefined,
       rejection: () => undefined,
       outage: () => undefined,
+      internalFailure: () => undefined,
       query: () => undefined,
     };
     const processor = new MessageProcessor({

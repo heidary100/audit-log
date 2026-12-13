@@ -25,6 +25,8 @@ export interface ConsumerHealthServerOptions {
   readonly port: number;
   readonly database: Queryable;
   readonly isInitialized: () => boolean;
+  /** Phase 2: readiness additionally requires a verified startup attestation. */
+  readonly isPolicyAttested?: () => boolean;
   readonly probeTimeoutMs?: number;
 }
 
@@ -47,6 +49,14 @@ const DATABASE_NOT_READY_BODY: ConsumerHealthProblemBody = {
   title: 'PostgreSQL unreachable',
   status: 503,
   detail: 'Readiness probe failed: the database did not answer SELECT 1 in time.',
+};
+
+const POLICY_NOT_ATTESTED_BODY: ConsumerHealthProblemBody = {
+  type: 'about:blank',
+  title: 'Policy attestation unresolved',
+  status: 503,
+  detail:
+    'Readiness probe failed: the policy-attestation startup gate has not produced a verified success.',
 };
 
 function sendJson(
@@ -110,6 +120,13 @@ export function createConsumerHealthRequestHandler(
       if (request.url === '/health/ready') {
         if (!options.isInitialized()) {
           sendJson(response, 503, NOT_INITIALIZED_BODY, 'application/problem+json');
+          return;
+        }
+        if (
+          options.isPolicyAttested !== undefined &&
+          !options.isPolicyAttested()
+        ) {
+          sendJson(response, 503, POLICY_NOT_ATTESTED_BODY, 'application/problem+json');
           return;
         }
         if (!(await isDatabaseReady(options.database, probeTimeoutMs))) {

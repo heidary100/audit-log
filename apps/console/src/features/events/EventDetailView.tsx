@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import type { StoredEvent } from '../../api/types.js';
 import { Badge, type BadgeVariant } from '../../components/ui/Badge.js';
 import { Timestamp } from '../../components/ui/Timestamp.js';
+import { useTranslation } from '../../i18n/LanguageContext.js';
+import type { TranslationKey } from '../../i18n/dictionaries/en.js';
 import { isCanonicalUuid } from '../../lib/event-response.js';
 import { localTimeZone } from '../../lib/timestamps.js';
 import { JsonViewer } from './JsonViewer.js';
@@ -36,11 +38,15 @@ function OptionalValue({
   readonly value: unknown;
   readonly mono?: boolean;
 }) {
+  const { t } = useTranslation();
+
   if (value === undefined) {
-    return <span className="text-muted-foreground">Not recorded</span>;
+    return <span className="text-muted-foreground">{t('common.notRecorded')}</span>;
   }
   if (value === null) {
-    return <span className="text-muted-foreground">Explicitly null</span>;
+    return (
+      <span className="text-muted-foreground">{t('common.explicitlyNull')}</span>
+    );
   }
   if (
     typeof value === 'string' ||
@@ -49,20 +55,26 @@ function OptionalValue({
   ) {
     return <span className={mono ? 'font-mono text-xs' : undefined}>{String(value)}</span>;
   }
-  return <span className="text-muted-foreground">Unexpected value</span>;
+  return (
+    <span className="text-muted-foreground">{t('common.unexpectedValue')}</span>
+  );
 }
 
 function ActorIdentifier({ value }: { readonly value: unknown }) {
+  const { t } = useTranslation();
+
   if (value === undefined) {
-    return <span className="text-muted-foreground">Not recorded</span>;
+    return <span className="text-muted-foreground">{t('common.notRecorded')}</span>;
   }
   if (value === null) {
-    return <span className="text-muted-foreground">Explicitly null</span>;
+    return (
+      <span className="text-muted-foreground">{t('common.explicitlyNull')}</span>
+    );
   }
   if (value === '[REDACTED]') {
     return (
       <span className="inline-flex items-center gap-1">
-        <Badge variant="warning">masked</Badge>
+        <Badge variant="warning">{t('common.masked')}</Badge>
         <span className="font-mono text-xs text-muted-foreground">[REDACTED]</span>
       </span>
     );
@@ -70,18 +82,28 @@ function ActorIdentifier({ value }: { readonly value: unknown }) {
   if (typeof value === 'string') {
     return <span className="break-all">{value}</span>;
   }
-  return <span className="text-muted-foreground">Unexpected value</span>;
+  return (
+    <span className="text-muted-foreground">{t('common.unexpectedValue')}</span>
+  );
 }
 
 function ErrorMessage({ value }: { readonly value: unknown }) {
+  const { t } = useTranslation();
+
   if (value === undefined) {
-    return <span className="text-muted-foreground">No message provided</span>;
+    return (
+      <span className="text-muted-foreground">{t('detail.error.noMessage')}</span>
+    );
   }
   if (value === null) {
-    return <span className="text-muted-foreground">Explicitly null</span>;
+    return (
+      <span className="text-muted-foreground">{t('common.explicitlyNull')}</span>
+    );
   }
   if (typeof value === 'string') return <span className="break-words">{value}</span>;
-  return <span className="text-muted-foreground">Unexpected value</span>;
+  return (
+    <span className="text-muted-foreground">{t('common.unexpectedValue')}</span>
+  );
 }
 
 function Section({
@@ -147,47 +169,45 @@ function Fields({ children }: { readonly children: ReactNode }) {
 }
 
 function ActorSection({ actor }: { readonly actor: unknown }) {
+  const { t } = useTranslation();
+
   if (actor === undefined) {
     return (
-      <Section id="event-actor" title="Actor">
-        <p className="text-sm text-muted-foreground">
-          The actor was not recorded for this event.
-        </p>
+      <Section id="event-actor" title={t('detail.actor.title')}>
+        <p className="text-sm text-muted-foreground">{t('detail.actor.absent')}</p>
       </Section>
     );
   }
   if (actor === null) {
     return (
-      <Section id="event-actor" title="Actor">
-        <p className="text-sm text-muted-foreground">
-          The actor is explicitly null for this event.
-        </p>
+      <Section id="event-actor" title={t('detail.actor.title')}>
+        <p className="text-sm text-muted-foreground">{t('detail.actor.null')}</p>
       </Section>
     );
   }
   if (!isRecord(actor)) {
     return (
-      <Section id="event-actor" title="Actor">
+      <Section id="event-actor" title={t('detail.actor.title')}>
         <p className="text-sm text-muted-foreground">
-          The actor has an unexpected shape.
+          {t('detail.actor.unexpected')}
         </p>
       </Section>
     );
   }
   return (
-    <Section id="event-actor" title="Actor">
+    <Section id="event-actor" title={t('detail.actor.title')}>
       <Fields>
-        <Field label="Actor type">
+        <Field label={t('detail.field.actorType')}>
           <OptionalValue value={actor['type']} />
         </Field>
-        <Field label="Actor ID" mono>
+        <Field label={t('detail.field.actorId')} mono>
           <OptionalValue value={actor['id']} mono />
         </Field>
-        <Field label="Actor identifier">
+        <Field label={t('detail.field.actorIdentifier')}>
           <ActorIdentifier value={actor['identifier']} />
         </Field>
         {typeof actor['displayName'] === 'string' ? (
-          <Field label="Display name">{actor['displayName']}</Field>
+          <Field label={t('detail.field.displayName')}>{actor['displayName']}</Field>
         ) : null}
       </Fields>
     </Section>
@@ -195,44 +215,42 @@ function ActorSection({ actor }: { readonly actor: unknown }) {
 }
 
 function EntitySection({ entity }: { readonly entity: unknown }) {
+  const { t } = useTranslation();
+
   if (entity === undefined) {
     return (
-      <Section id="event-entity" title="Entity">
-        <p className="text-sm text-muted-foreground">
-          The entity was not recorded for this event.
-        </p>
+      <Section id="event-entity" title={t('detail.entity.title')}>
+        <p className="text-sm text-muted-foreground">{t('detail.entity.absent')}</p>
       </Section>
     );
   }
   if (entity === null) {
     return (
-      <Section id="event-entity" title="Entity">
-        <p className="text-sm text-muted-foreground">
-          The entity is explicitly null for this event.
-        </p>
+      <Section id="event-entity" title={t('detail.entity.title')}>
+        <p className="text-sm text-muted-foreground">{t('detail.entity.null')}</p>
       </Section>
     );
   }
   if (!isRecord(entity)) {
     return (
-      <Section id="event-entity" title="Entity">
+      <Section id="event-entity" title={t('detail.entity.title')}>
         <p className="text-sm text-muted-foreground">
-          The entity has an unexpected shape.
+          {t('detail.entity.unexpected')}
         </p>
       </Section>
     );
   }
   return (
-    <Section id="event-entity" title="Entity">
+    <Section id="event-entity" title={t('detail.entity.title')}>
       <Fields>
-        <Field label="Entity type">
+        <Field label={t('detail.field.entityType')}>
           <OptionalValue value={entity['type']} />
         </Field>
-        <Field label="Entity ID" mono>
+        <Field label={t('detail.field.entityId')} mono>
           <OptionalValue value={entity['id']} mono />
         </Field>
         {typeof entity['label'] === 'string' ? (
-          <Field label="Entity label">{entity['label']}</Field>
+          <Field label={t('detail.field.entityLabel')}>{entity['label']}</Field>
         ) : null}
       </Fields>
     </Section>
@@ -240,40 +258,38 @@ function EntitySection({ entity }: { readonly entity: unknown }) {
 }
 
 function ErrorSection({ error }: { readonly error: unknown }) {
+  const { t } = useTranslation();
+
   if (error === undefined) {
     return (
-      <Section id="event-error" title="Error">
-        <p className="text-sm text-muted-foreground">
-          The error was not recorded for this event.
-        </p>
+      <Section id="event-error" title={t('detail.error.title')}>
+        <p className="text-sm text-muted-foreground">{t('detail.error.absent')}</p>
       </Section>
     );
   }
   if (error === null) {
     return (
-      <Section id="event-error" title="Error">
-        <p className="text-sm text-muted-foreground">
-          The error is explicitly null for this event.
-        </p>
+      <Section id="event-error" title={t('detail.error.title')}>
+        <p className="text-sm text-muted-foreground">{t('detail.error.null')}</p>
       </Section>
     );
   }
   if (!isRecord(error)) {
     return (
-      <Section id="event-error" title="Error">
+      <Section id="event-error" title={t('detail.error.title')}>
         <p className="text-sm text-muted-foreground">
-          The error has an unexpected shape.
+          {t('detail.error.unexpected')}
         </p>
       </Section>
     );
   }
   return (
-    <Section id="event-error" title="Error">
+    <Section id="event-error" title={t('detail.error.title')}>
       <Fields>
-        <Field label="Error code" mono>
+        <Field label={t('detail.error.code')} mono>
           <OptionalValue value={error['code']} mono />
         </Field>
-        <Field label="Error message">
+        <Field label={t('detail.error.message')}>
           <ErrorMessage value={error['message']} />
         </Field>
       </Fields>
@@ -319,36 +335,34 @@ function JsonSection({
   );
 }
 
-const CHANGE_LABELS = {
-  before: 'Before',
-  after: 'After',
-  attempted: 'Attempted',
-} as const;
+const CHANGE_LABEL_KEYS: Record<'before' | 'after' | 'attempted', TranslationKey> = {
+  before: 'detail.change.before',
+  after: 'detail.change.after',
+  attempted: 'detail.change.attempted',
+};
 
 function ChangeSection({ change }: { readonly change: unknown }) {
+  const { t } = useTranslation();
+
   if (change === undefined) {
     return (
-      <Section id="event-change" title="Change">
-        <p className="text-sm text-muted-foreground">
-          No change was recorded for this event.
-        </p>
+      <Section id="event-change" title={t('detail.change.title')}>
+        <p className="text-sm text-muted-foreground">{t('detail.change.absent')}</p>
       </Section>
     );
   }
   if (change === null) {
     return (
-      <Section id="event-change" title="Change">
-        <p className="text-sm text-muted-foreground">
-          The change is explicitly null for this event.
-        </p>
+      <Section id="event-change" title={t('detail.change.title')}>
+        <p className="text-sm text-muted-foreground">{t('detail.change.null')}</p>
       </Section>
     );
   }
   if (!isRecord(change)) {
     return (
-      <Section id="event-change" title="Change">
+      <Section id="event-change" title={t('detail.change.title')}>
         <p className="text-sm text-muted-foreground">
-          The change has an unexpected shape.
+          {t('detail.change.unexpected')}
         </p>
       </Section>
     );
@@ -359,19 +373,19 @@ function ChangeSection({ change }: { readonly change: unknown }) {
   return (
     <Section
       id="event-change"
-      title="Change"
-      description="Structured before/after/attempted snapshots. Nested values are read-only."
+      title={t('detail.change.title')}
+      description={t('detail.change.description')}
     >
       {present.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          A change object was returned without before, after or attempted values.
+          {t('detail.change.empty')}
         </p>
       ) : (
         <div className="space-y-3">
           {present.map((key) => (
             <div key={key}>
               <h3 className="mb-1 text-xs font-medium text-foreground">
-                {CHANGE_LABELS[key]}
+                {t(CHANGE_LABEL_KEYS[key])}
               </h3>
               <div className="max-h-80 overflow-auto rounded-md border border-border/60 bg-background p-2">
                 <JsonViewer value={change[key]} label={key} />
@@ -391,20 +405,20 @@ function BatchSection({
   readonly batch: unknown;
   readonly producerId: string;
 }) {
+  const { t } = useTranslation();
+
   if (batch === undefined || batch === null) {
     return (
-      <Section id="event-batch" title="Batch">
-        <p className="text-sm text-muted-foreground">
-          This event is not part of a batch.
-        </p>
+      <Section id="event-batch" title={t('detail.batch.title')}>
+        <p className="text-sm text-muted-foreground">{t('detail.batch.none')}</p>
       </Section>
     );
   }
   if (!isRecord(batch)) {
     return (
-      <Section id="event-batch" title="Batch">
+      <Section id="event-batch" title={t('detail.batch.title')}>
         <p className="text-sm text-muted-foreground">
-          The batch reference has an unexpected shape.
+          {t('detail.batch.unexpected')}
         </p>
       </Section>
     );
@@ -412,15 +426,15 @@ function BatchSection({
   const batchId = batch['batchId'];
   const hasNavigation = typeof batchId === 'string' && isCanonicalUuid(batchId);
   return (
-    <Section id="event-batch" title="Batch">
+    <Section id="event-batch" title={t('detail.batch.title')}>
       <Fields>
-        <Field label="Batch ID" mono>
+        <Field label={t('detail.field.batchId')} mono>
           <OptionalValue value={batchId} mono />
         </Field>
-        <Field label="Batch sequence">
+        <Field label={t('detail.field.batchSequence')}>
           <OptionalValue value={batch['sequence']} />
         </Field>
-        <Field label="Batch total">
+        <Field label={t('detail.field.batchTotal')}>
           <OptionalValue value={batch['total']} />
         </Field>
       </Fields>
@@ -430,12 +444,12 @@ function BatchSection({
             to={`/batches/${encodeURIComponent(producerId)}/${batchId}`}
             className="text-primary underline-offset-2 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Open the derived batch result
+            {t('detail.batch.open')}
           </Link>
         </p>
       ) : (
         <p className="mt-3 text-xs text-muted-foreground">
-          No usable batch reference was returned, so no batch link is offered.
+          {t('detail.batch.noLink')}
         </p>
       )}
     </Section>
@@ -448,6 +462,7 @@ function BatchSection({
  * payload values are rendered only through {@link JsonViewer}.
  */
 export function EventDetailView({ stored, timeZone }: EventDetailViewProps) {
+  const { t } = useTranslation();
   const zone = timeZone ?? localTimeZone();
   const event = stored.event;
   const eventRecord: Record<string, unknown> = isRecord(event) ? event : {};
@@ -459,37 +474,41 @@ export function EventDetailView({ stored, timeZone }: EventDetailViewProps) {
     <div className="space-y-4">
       <Section
         id="event-envelope"
-        title="Stored envelope"
-        description="Server envelope fields, separate from the event payload."
+        title={t('detail.envelope.title')}
+        description={t('detail.envelope.description')}
       >
         <Fields>
-          <Field label="Public event ID" mono>
+          <Field label={t('detail.field.publicEventId')} mono>
             <OptionalValue value={eventRecord['eventId']} mono />
           </Field>
-          <Field label="Received at">
+          <Field label={t('detail.field.receivedAt')}>
             <Timestamp value={stored.receivedAt} timeZone={zone} />
           </Field>
-          <Field label="Producer" mono>
+          <Field label={t('detail.field.producer')} mono>
             <OptionalValue value={stored.producerId} mono />
           </Field>
-          <Field label="Redaction">
+          <Field label={t('detail.field.redaction')}>
             <Badge variant={stored.redactionApplied ? 'warning' : 'neutral'}>
-              {stored.redactionApplied ? 'Redaction applied' : 'No redaction applied'}
+              {stored.redactionApplied
+                ? t('detail.redaction.applied')
+                : t('detail.redaction.none')}
             </Badge>
             <p className="mt-1 text-xs text-muted-foreground">
               {stored.redactionApplied
-                ? 'Sensitive payload values were masked before storage. Original values are not retained.'
-                : 'Payload values were not masked; this is service-processed data, not a claim of full secrecy.'}
+                ? t('detail.redaction.appliedNote')
+                : t('detail.redaction.noneNote')}
             </p>
           </Field>
         </Fields>
         <div className="mt-3">
-          <h3 className="text-xs font-medium text-foreground">Redacted paths</h3>
+          <h3 className="text-xs font-medium text-foreground">
+            {t('detail.redactedPaths')}
+          </h3>
           {stored.redactedPaths.length === 0 ? (
             <p className="mt-1 text-sm text-muted-foreground">
               {stored.redactionApplied
-                ? 'No redacted paths were returned.'
-                : 'No values were masked in this event.'}
+                ? t('detail.redactedNoneApplied')
+                : t('detail.redactedNone')}
             </p>
           ) : (
             <ul className="mt-1 space-y-1">
@@ -508,26 +527,26 @@ export function EventDetailView({ stored, timeZone }: EventDetailViewProps) {
 
       <Section
         id="event-classification"
-        title="Classification"
-        description="Canonical event classification, before the structured payload."
+        title={t('detail.classification.title')}
+        description={t('detail.classification.description')}
       >
         <Fields>
-          <Field label="Schema version" mono>
+          <Field label={t('detail.field.schemaVersion')} mono>
             <OptionalValue value={eventRecord['schemaVersion']} mono />
           </Field>
-          <Field label="Source product">
+          <Field label={t('detail.field.sourceProduct')}>
             <OptionalValue value={sourceProduct} />
           </Field>
-          <Field label="Source environment">
+          <Field label={t('detail.field.sourceEnvironment')}>
             <OptionalValue value={sourceEnvironment} />
           </Field>
-          <Field label="Category">
+          <Field label={t('detail.field.category')}>
             <OptionalValue value={eventRecord['category']} />
           </Field>
-          <Field label="Action">
+          <Field label={t('detail.field.action')}>
             <OptionalValue value={eventRecord['action']} />
           </Field>
-          <Field label="Outcome">
+          <Field label={t('detail.field.outcome')}>
             <Badge variant={eventOutcomeVariant(eventRecord['outcome'])}>
               <OptionalValue value={eventRecord['outcome']} />
             </Badge>
@@ -542,19 +561,19 @@ export function EventDetailView({ stored, timeZone }: EventDetailViewProps) {
 
       <JsonSection
         id="event-context"
-        title="Context"
-        description="Safe JSON view; values are escaped and never executed."
+        title={t('detail.context.title')}
+        description={t('detail.context.description')}
         value={eventRecord['context']}
-        absentText="The context was not recorded for this event."
-        nullText="The context is explicitly null for this event."
+        absentText={t('detail.context.absent')}
+        nullText={t('detail.context.null')}
       />
       <JsonSection
         id="event-metadata"
-        title="Metadata"
-        description="Safe JSON view; values are escaped and never executed."
+        title={t('detail.metadata.title')}
+        description={t('detail.metadata.description')}
         value={eventRecord['metadata']}
-        absentText="The metadata was not recorded for this event."
-        nullText="The metadata is explicitly null for this event."
+        absentText={t('detail.metadata.absent')}
+        nullText={t('detail.metadata.null')}
       />
 
       <BatchSection

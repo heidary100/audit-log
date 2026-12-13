@@ -1,7 +1,10 @@
 import type { Clock, Sleeper, BackoffPolicy } from '../common/clock.js';
 import { backoffDelay } from '../common/clock.js';
 import type { IngestMetrics } from '../metrics/ingest-metrics.js';
-import type { SafeLogger } from '../observability/safe-logger.js';
+import type {
+  InternalFailureSettlement,
+  SafeLogger,
+} from '../observability/safe-logger.js';
 import type { RejectionBudgetDecision } from '../rejection/budget-service.js';
 import type { AmqpAdapter, ConsumerChannel, ConsumerConnection, ConsumerDelivery } from '../amqp/types.js';
 import type { IngestMessageInput, IngestOutcome } from './message-processor.js';
@@ -44,12 +47,22 @@ export function isAcknowledgeable(
   return outcome.class === 'accepted' || outcome.class === 'duplicate' || outcome.class === 'rejected';
 }
 
+interface TrackedDelivery {
+  readonly delivery: ConsumerDelivery;
+  readonly generation: number;
+}
+
 /**
  * Sequential at-least-once consumer. It verifies the pre-provisioned topology
  * passively, acknowledges only accepted/duplicate/committed-rejection outcomes,
  * and pauses with basic.cancel + basic.nack(requeue=true) for dependency,
- * storage or budget unavailability. Broker connection loss reconnects with
- * bounded backoff and resubscribes; it never acknowledges an unstored message.
+ * storage or budget unavailability. An unexpected processing exception is a
+ * sixth class: it is settled once with basic.reject(requeue=true) so the
+ * broker's shared delivery count and dead-letter path bound it. Broker
+ * connection loss reconnects with bounded backoff and resubscribes; it never
+ * acknowledges an unstored message. Tracked deliveries carry their connection
+ * generation so a recycled delivery tag from a new channel can never be
+ * settled by a late completion from the old channel.
  */
 export class IngestionConsumer {
   private readonly dependencies: IngestionConsumerDependencies;
@@ -63,7 +76,7 @@ export class IngestionConsumer {
   private generation = 0;
   private reconnectPromise: Promise<void> | undefined;
   private chain: Promise<void> = Promise.resolve();
-  private readonly tracked = new Map<number, ConsumerDelivery>();
+  private readonly tracked = new Map<number, TrackedDelivery>();
 
   constructor(dependencies: IngestionConsumerDependencies) {
     this.dependencies = dependencies;
@@ -172,21 +185,37 @@ export class IngestionConsumer {
     this.reconnecting = false;
   }
 
-  private nackTracked(): void {
+  private nackTracked(): boolean {
     const channel = this.channel;
     if (channel === undefined) {
-      return;
+      return false;
     }
-    for (const delivery of this.tracked.values()) {
-      channel.nack(delivery, true);
+    for (const tracked of this.tracked.values()) {
+      try {
+        channel.nack(tracked.delivery, true);
+      } catch {
+        // A dead channel is not a reason to throw out of pause, but the caller
+        // must abort the pause path and let connection reset own redelivery.
+        return false;
+      }
     }
     this.tracked.clear();
+    return true;
   }
 
   private async pause(
     cause: string,
     decision?: RejectionBudgetDecision,
   ): Promise<void> {
+    const channel = this.channel;
+    if (channel === undefined) {
+      // The connection-loss path reconnects and redelivers; there is nothing
+      // to cancel or return on a channel we no longer hold.
+      this.paused = false;
+      this.dependencies.metrics.recordPause(false);
+      return;
+    }
+
     this.paused = true;
     this.dependencies.metrics.recordPause(true);
     this.dependencies.metrics.recordDependencyOutage();
@@ -194,9 +223,26 @@ export class IngestionConsumer {
       cause: decision === undefined ? cause : `${cause}:${decision.kind}`,
       paused: true,
     });
-    await (this.channel as ConsumerChannel).cancel(this.consumerTag as string);
-    this.consumerTag = undefined;
-    this.nackTracked();
+
+    const consumerTag = this.consumerTag;
+    if (consumerTag !== undefined) {
+      this.consumerTag = undefined;
+      try {
+        await channel.cancel(consumerTag);
+      } catch {
+        // The cancel cannot be trusted; force connection loss and stop here.
+        await this.forceConnectionLoss();
+        return;
+      }
+      if (this.channel === undefined) {
+        // Connection loss raced the cancel; redelivery/reconnect owns the rest.
+        return;
+      }
+    }
+    if (!this.nackTracked()) {
+      await this.forceConnectionLoss();
+      return;
+    }
 
     // A hard rejection-storage budget is an operator stop, not a dependency
     // probe: never auto-resubscribe or auto-resume. The operator must raise
@@ -233,40 +279,132 @@ export class IngestionConsumer {
     }
   }
 
+  private recordInternalFailure(
+    phase: 'processing' | 'settlement',
+    settlement: InternalFailureSettlement,
+    delivery: ConsumerDelivery,
+  ): void {
+    this.dependencies.metrics.recordInternalFailure();
+    this.dependencies.logger.internalFailure({
+      phase,
+      settlement,
+      deliveryCount: delivery.deliveryCount,
+      redelivered: delivery.redelivered,
+    });
+  }
+
+  /**
+   * Last-resort transport reset. It never settles a delivery: closing the
+   * channel/connection makes the broker redeliver and advance the shared
+   * delivery count. Close errors are swallowed.
+   */
+  private async forceConnectionLoss(): Promise<void> {
+    const channel = this.channel;
+    const connection = this.connection;
+    if (channel !== undefined) {
+      try {
+        await channel.close();
+      } catch {
+        // The broker owns redelivery once the socket is gone.
+      }
+    }
+    if (connection !== undefined) {
+      try {
+        await connection.close();
+      } catch {
+        // Nothing further to do; redelivery is broker-owned.
+      }
+    }
+  }
+
+  private async settleInternalFailure(
+    delivery: ConsumerDelivery,
+    generation: number,
+  ): Promise<void> {
+    const tracked = this.tracked.get(delivery.deliveryTag);
+    if (this.generation !== generation || tracked?.delivery !== delivery) {
+      // A late completion from an old channel must never settle a recycled
+      // delivery tag on the new channel.
+      this.recordInternalFailure('processing', 'channel_unavailable', delivery);
+      return;
+    }
+    if (this.stopped) {
+      this.recordInternalFailure('processing', 'settlement_failed', delivery);
+      return;
+    }
+    const channel = this.channel;
+    if (channel === undefined) {
+      this.recordInternalFailure('processing', 'channel_unavailable', delivery);
+      return;
+    }
+    try {
+      channel.reject(delivery, true);
+    } catch {
+      this.recordInternalFailure('processing', 'reject_failed', delivery);
+      await this.forceConnectionLoss();
+      return;
+    }
+    this.tracked.delete(delivery.deliveryTag);
+    this.recordInternalFailure('processing', 'rejected', delivery);
+  }
+
   private enqueue(delivery: ConsumerDelivery): void {
     if (this.stopped) {
       return;
     }
-    this.tracked.set(delivery.deliveryTag, delivery);
+    const generation = this.generation;
+    this.tracked.set(delivery.deliveryTag, { delivery, generation });
     this.chain = this.chain
-      .then(() => this.handleDelivery(delivery))
-      .catch(async (error: unknown) => {
-        const cause = error instanceof Error ? error.message : String(error);
-        await this.pause(cause);
+      .then(() => this.handleDelivery(delivery, generation))
+      .catch(async () => {
+        // Last-resort safety net only. It is not the dependency pause path and
+        // never acknowledges, nacks or logs the raw error.
+        await this.forceConnectionLoss();
       });
   }
 
-  private async handleDelivery(delivery: ConsumerDelivery): Promise<void> {
+  private async handleDelivery(
+    delivery: ConsumerDelivery,
+    generation: number,
+  ): Promise<void> {
     this.dependencies.metrics.recordDeliveryCount(delivery.deliveryCount);
     if (delivery.redelivered && this.connectionLost) {
       this.dependencies.metrics.recordConnectionLossRedelivery();
     } else if (!delivery.redelivered) {
       this.connectionLost = false;
     }
-    const outcome = await this.dependencies.processor.process({
-      brokerUserId: delivery.userId,
-      messageId: delivery.messageId,
-      body: delivery.body,
-    });
-    if (!this.tracked.has(delivery.deliveryTag)) {
+
+    let outcome: IngestOutcome;
+    try {
+      outcome = await this.dependencies.processor.process({
+        brokerUserId: delivery.userId,
+        messageId: delivery.messageId,
+        body: delivery.body,
+      });
+    } catch {
+      await this.settleInternalFailure(delivery, generation);
+      return;
+    }
+
+    const tracked = this.tracked.get(delivery.deliveryTag);
+    if (this.generation !== generation || tracked?.delivery !== delivery) {
       return;
     }
     if (!isAcknowledgeable(outcome)) {
       await this.pause(outcome.cause, outcome.decision);
       return;
     }
-    (this.channel as ConsumerChannel).ack(delivery);
-    this.tracked.delete(delivery.deliveryTag);
+
+    const channel = this.channel as ConsumerChannel;
+    try {
+      channel.ack(delivery);
+      this.tracked.delete(delivery.deliveryTag);
+    } catch {
+      // Durable persistence already happened; force redelivery instead of
+      // retrying the ack blindly. Idempotency absorbs the duplicate.
+      this.recordInternalFailure('settlement', 'ack_failed', delivery);
+      await this.forceConnectionLoss();
+    }
   }
 
   async start(): Promise<void> {

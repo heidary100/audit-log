@@ -15,6 +15,7 @@ import { ErrorState } from '../components/states/ErrorState.js';
 import { LoadingState } from '../components/states/LoadingState.js';
 import { UnauthorizedState } from '../components/states/UnauthorizedState.js';
 import { Button } from '../components/ui/Button.js';
+import { useTranslation } from '../i18n/LanguageContext.js';
 import {
   DEFAULT_EVENT_QUERY,
   parseEventQuery,
@@ -44,6 +45,7 @@ function hasActiveFilters(state: EventQueryState): boolean {
  */
 export function EventListRoute() {
   const { client, logout, login, isDevelopmentBypass } = useAuth();
+  const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -134,8 +136,8 @@ export function EventListRoute() {
   return (
     <section className="mx-auto max-w-6xl">
       <PageHeader
-        title="Audit Events"
-        description="Read-only audit event explorer. Filters and page size are shareable."
+        title={t('events.title')}
+        description={t('events.description')}
       />
 
       <FilterPanel isDesktop={isDesktop}>
@@ -157,7 +159,7 @@ export function EventListRoute() {
 
       {!parsed.isValid ? (
         <ErrorState
-          title="Invalid audit query"
+          title={t('events.invalidQueryTitle')}
           message={parsed.issues[0]!.message}
         />
       ) : null}
@@ -165,11 +167,11 @@ export function EventListRoute() {
       {parsed.isValid &&
       (request.status === 'idle' || request.status === 'loading') ? (
         <div className="space-y-3">
-          <LoadingState label="Loading audit events…" />
+          <LoadingState label={t('events.loading')} />
           {request.status === 'loading' ? (
             <div className="flex justify-center">
               <Button variant="outline" size="sm" onClick={request.cancel}>
-                Cancel request
+                {t('common.cancelRequest')}
               </Button>
             </div>
           ) : null}
@@ -178,16 +180,16 @@ export function EventListRoute() {
 
       {parsed.isValid && request.status === 'timeout' ? (
         <ErrorState
-          title="The audit request timed out"
-          message="The audit API did not answer within 15 seconds. No data was displayed from a stale response."
+          title={t('events.timeoutTitle')}
+          message={t('events.timeoutMessage')}
           onRetry={request.retry}
         />
       ) : null}
 
       {parsed.isValid && request.status === 'cancelled' ? (
         <ErrorState
-          title="Audit request cancelled"
-          message="The request was cancelled before the audit API answered."
+          title={t('events.cancelledTitle')}
+          message={t('events.cancelledMessage')}
           onRetry={request.retry}
         />
       ) : null}
@@ -218,8 +220,10 @@ export function EventListRoute() {
       request.status === 'error' &&
       request.error instanceof BadRequestError ? (
         <ErrorState
-          title="The audit query was rejected"
-          message={`${request.error.message} Restart from the first page to continue.`}
+          title={t('events.badRequestTitle')}
+          message={t('events.badRequestMessage', {
+            message: request.error.message,
+          })}
           onRetry={firstPage}
         />
       ) : null}
@@ -232,7 +236,7 @@ export function EventListRoute() {
       !(request.error instanceof RateLimitedError) &&
       !(request.error instanceof BadRequestError) ? (
         <ErrorState
-          title="Could not load audit events"
+          title={t('events.errorTitle')}
           message={request.error.message}
           onRetry={request.retry}
         />
@@ -242,8 +246,8 @@ export function EventListRoute() {
       request.status === 'error' &&
       request.error === null ? (
         <ErrorState
-          title="Could not load audit events"
-          message="Unexpected error while loading audit events."
+          title={t('events.errorTitle')}
+          message={t('events.errorUnexpected')}
           onRetry={request.retry}
         />
       ) : null}
@@ -253,22 +257,22 @@ export function EventListRoute() {
       request.page !== null ? (
         activeFilters ? (
           <EmptyState
-            title="No events matched"
-            description="No stored events match the active filters."
+            title={t('events.emptyFilteredTitle')}
+            description={t('events.emptyFilteredDescription')}
             action={
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => applyQuery(DEFAULT_EVENT_QUERY)}
               >
-                Clear filters
+                {t('common.clearFilters')}
               </Button>
             }
           />
         ) : (
           <EmptyState
-            title="No audit events yet"
-            description="Once producers publish events and ingestion stores them, they will appear here."
+            title={t('events.emptyTitle')}
+            description={t('events.emptyDescription')}
           />
         )
       ) : null}
@@ -280,11 +284,11 @@ export function EventListRoute() {
         <>
           <EventTable items={request.page.items} />
           <nav
-            aria-label="Audit event pagination"
+            aria-label={t('events.pagination')}
             className="mt-3 flex flex-wrap items-center justify-end gap-2"
           >
             <Button variant="outline" size="sm" onClick={firstPage}>
-              First page
+              {t('events.firstPage')}
             </Button>
             <Button
               variant="primary"
@@ -292,7 +296,7 @@ export function EventListRoute() {
               onClick={nextPage}
               disabled={!hasNext}
             >
-              Next page
+              {t('events.nextPage')}
             </Button>
           </nav>
         </>

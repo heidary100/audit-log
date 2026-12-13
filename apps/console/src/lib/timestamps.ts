@@ -14,11 +14,15 @@ export function localTimeZone(): string {
  * Format an RFC 3339 instant in the given timezone. Invalid instants and
  * unknown timezone names return the raw input for verification.
  */
-export function formatTimestamp(utcIso: string, timeZone: string): string {
+export function formatTimestamp(
+  utcIso: string,
+  timeZone: string,
+  locale = 'en-US',
+): string {
   const instant = new Date(utcIso);
   if (Number.isNaN(instant.getTime())) return utcIso;
   try {
-    return new Intl.DateTimeFormat('en-US', {
+    return new Intl.DateTimeFormat(locale, {
       timeZone,
       year: 'numeric',
       month: 'short',

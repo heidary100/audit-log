@@ -200,6 +200,32 @@ describe('insertRejection', () => {
     });
   });
 
+  it('returns dependency_unavailable when the confirmation query fails', async () => {
+    const db = fakeDb(async (text) => {
+      if (text.includes('INSERT INTO ingestion_rejections')) {
+        throw { code: '23505', constraint: REJECTION_KEY_CONSTRAINT };
+      }
+      throw { code: '08006' };
+    });
+    expect(await insertRejection(db, record)).toEqual({
+      class: 'dependency_unavailable',
+      cause: '08006',
+    });
+  });
+
+  it('returns dependency_unavailable for a generic confirmation failure', async () => {
+    const db = fakeDb(async (text) => {
+      if (text.includes('INSERT INTO ingestion_rejections')) {
+        throw { code: '23505', constraint: REJECTION_KEY_CONSTRAINT };
+      }
+      throw new Error('socket closed');
+    });
+    expect(await insertRejection(db, record)).toEqual({
+      class: 'dependency_unavailable',
+      cause: 'unknown database error',
+    });
+  });
+
   it.each([
     ['40001', { class: 'transient_failure', cause: '40001' }],
     ['57014', { class: 'transient_failure', cause: '57014' }],

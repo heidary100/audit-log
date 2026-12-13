@@ -106,6 +106,19 @@ function failure(error: unknown): RejectionInsertOutcome {
     : { class: 'dependency_unavailable', cause: info.code };
 }
 
+/**
+ * A failure while confirming an existing row is a dependency failure: the
+ * conflict is known but idempotency cannot be established. It must pause, not
+ * consume the transient retry budget or reach the internal-failure path.
+ */
+function confirmationFailure(error: unknown): RejectionInsertOutcome {
+  const info = readDatabaseError(error);
+  return {
+    class: 'dependency_unavailable',
+    cause: info?.code === undefined ? 'unknown database error' : info.code,
+  };
+}
+
 async function confirmExisting(
   db: Queryable,
   rejectionKey: Buffer,
@@ -128,7 +141,11 @@ async function handleInsertFailure(
 ): Promise<RejectionInsertOutcome> {
   const info = readDatabaseError(error);
   if (info?.code === '23505' && info.constraint === REJECTION_KEY_CONSTRAINT) {
-    return confirmExisting(db, record.rejectionKey);
+    try {
+      return await confirmExisting(db, record.rejectionKey);
+    } catch (confirmationError) {
+      return confirmationFailure(confirmationError);
+    }
   }
   return failure(error);
 }

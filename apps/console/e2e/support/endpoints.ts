@@ -14,7 +14,19 @@ export const API_ORIGIN = 'http://127.0.0.1:3100';
 export const API_READY_URL = `${API_ORIGIN}/health/ready`;
 export const API_LIVE_URL = `${API_ORIGIN}/health/live`;
 
-export const CONSUMER_METRICS_URL = 'http://127.0.0.1:3101/metrics';
+/** Phase 2 verifier loopback listener (never published for staging). */
+export const VERIFIER_ORIGIN = 'http://127.0.0.1:3102';
+export const VERIFIER_LIVE_URL = `${VERIFIER_ORIGIN}/health/live`;
+export const VERIFIER_READY_URL = `${VERIFIER_ORIGIN}/health/ready`;
+export const VERIFIER_METRICS_URL = `${VERIFIER_ORIGIN}/metrics`;
+
+/**
+ * Attested E2E consumer. The Playwright webServer uses 3103 so it does not
+ * collide with a normal development consumer listening on 3101.
+ */
+export const CONSUMER_ORIGIN = 'http://127.0.0.1:3103';
+export const CONSUMER_READY_URL = `${CONSUMER_ORIGIN}/health/ready`;
+export const CONSUMER_METRICS_URL = `${CONSUMER_ORIGIN}/metrics`;
 
 export const KEYCLOAK_ORIGIN = 'http://127.0.0.1:8180';
 export const KEYCLOAK_REALM = 'audit-dev';

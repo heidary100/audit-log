@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist-runtime",
+    "rootDir": ".",
+    "sourceMap": true,
+    "incremental": false,
+    "declaration": false
+  },
+  "include": ["src/**/*.ts", "scripts/**/*.ts"],
+  "exclude": ["node_modules", "dist", "dist-runtime", "test", "**/*.spec.ts"]
+}

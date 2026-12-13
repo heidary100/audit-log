@@ -1,0 +1,782 @@
+{
+  "challenge": {
+    "valid": [
+      {
+        "name": "canonical-challenge",
+        "document": {
+          "schema": "policy-challenge.v1",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:02:00.000Z"
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "name": "unknown-field",
+        "document": {
+          "schema": "policy-challenge.v1",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:02:00.000Z",
+          "extra": true
+        }
+      },
+      {
+        "name": "missing-field",
+        "document": {
+          "schema": "policy-challenge.v1",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:02:00.000Z"
+        }
+      },
+      {
+        "name": "wrong-type",
+        "document": {
+          "schema": "policy-challenge.v1",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": 1,
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:02:00.000Z"
+        }
+      },
+      {
+        "name": "invalid-enum",
+        "document": {
+          "schema": "policy-challenge.v2",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:02:00.000Z"
+        }
+      },
+      {
+        "name": "invalid-uuid",
+        "document": {
+          "schema": "policy-challenge.v1",
+          "challengeId": "not-a-uuid",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:02:00.000Z"
+        }
+      },
+      {
+        "name": "non-canonical-timestamp",
+        "document": {
+          "schema": "policy-challenge.v1",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "issuedAt": "2026-12-13T00:00:00Z",
+          "expiresAt": "2026-12-13T00:02:00.000Z"
+        }
+      },
+      {
+        "name": "nested-unknown-field",
+        "document": {
+          "schema": "policy-challenge.v1",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "extra": "x"
+          },
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:02:00.000Z"
+        }
+      },
+      {
+        "name": "unsafe-replica-id",
+        "document": {
+          "schema": "policy-challenge.v1",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "user@example.com",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:02:00.000Z"
+        }
+      },
+      {
+        "name": "bidi-binding",
+        "document": {
+          "schema": "policy-challenge.v1",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "expected": {
+            "environment": "dev\u202e",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:02:00.000Z"
+        }
+      },
+      {
+        "name": "line-separator-binding",
+        "document": {
+          "schema": "policy-challenge.v1",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "expected": {
+            "environment": "dev\u2028",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:02:00.000Z"
+        }
+      },
+      {
+        "name": "wrong-nonce-length",
+        "document": {
+          "schema": "policy-challenge.v1",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "short",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:02:00.000Z"
+        }
+      }
+    ]
+  },
+  "attestation": {
+    "valid": [
+      {
+        "name": "success-attestation",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "success",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "failure-attestation-null-observation",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "44444444-4444-4444-8444-444444444444",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 2,
+          "result": "failure",
+          "reason": "policy_missing",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": null,
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "failure-attestation-observed-mismatch",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "55555555-5555-4555-8555-555555555555",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 3,
+          "result": "failure",
+          "reason": "fingerprint_mismatch",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "name": "unknown-field",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "success",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "extra": true
+        }
+      },
+      {
+        "name": "missing-field",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "success",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z"
+        }
+      },
+      {
+        "name": "wrong-type",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": "1",
+          "result": "success",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "invalid-enum",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "unknown",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "success-with-reason",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "success",
+          "reason": "policy_missing",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "failure-unknown-reason",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "failure",
+          "reason": "internal_error",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": null,
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "failure-missing-reason",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "failure",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": null,
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "success-null-observed",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "success",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": null,
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "invalid-key-id",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "success",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "keyId": "bad key",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "wrong-signature-length",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "success",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "short"
+        }
+      },
+      {
+        "name": "invalid-uuid",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "not-a-uuid",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "success",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "sequence-zero",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 0,
+          "result": "success",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "nested-unknown-field",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "success",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "extra": "x"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "non-canonical-timestamp",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "success",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "wrong-nonce-length",
+        "document": {
+          "schema": "policy-attestation.v1",
+          "attestationId": "33333333-3333-4333-8333-333333333333",
+          "challengeId": "22222222-2222-4222-8222-222222222222",
+          "nonce": "short",
+          "consumerInstanceId": "11111111-1111-4111-8111-111111111111",
+          "replicaId": "replica-1",
+          "sequence": 1,
+          "result": "success",
+          "expected": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "observed": {
+            "environment": "development",
+            "brokerCluster": "rabbit@local",
+            "vhost": "/",
+            "queue": "audit.events.ingest",
+            "policyFingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "keyId": "key-1",
+          "issuedAt": "2026-12-13T00:00:00.000Z",
+          "expiresAt": "2026-12-13T00:01:30.000Z",
+          "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      }
+    ]
+  }
+}

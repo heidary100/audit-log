@@ -150,6 +150,32 @@
       ],
       "title": "Query latency p95",
       "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "short" },
+        "overrides": []
+      },
+      "gridPos": { "h": 7, "w": 6, "x": 0, "y": 15 },
+      "id": 7,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(audit_ingest_internal_failures_total[1h]))",
+          "legendFormat": "Internal failures",
+          "refId": "A"
+        }
+      ],
+      "title": "Internal failures (1h)",
+      "type": "stat"
     }
   ],
   "schemaVersion": 39,

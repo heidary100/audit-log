@@ -60,6 +60,7 @@ function fakeMetrics(): IngestMetrics {
     recordDependencyOutage: vi.fn(),
     recordConnectionLossRedelivery: vi.fn(),
     recordDeliveryCount: vi.fn(),
+    recordInternalFailure: vi.fn(),
     syncRejectionBudget: vi.fn(),
   };
 }
@@ -69,6 +70,7 @@ function fakeLogger(): SafeLogger {
     securityAlert: vi.fn(),
     rejection: vi.fn(),
     outage: vi.fn(),
+    internalFailure: vi.fn(),
     query: vi.fn(),
   };
 }
@@ -276,6 +278,20 @@ describe('MessageProcessor', () => {
     });
     expect(
       await instance.process({ brokerUserId: 'audit-producer-dev', messageId: 'm', body: bodyOf(event()) }),
+    ).toEqual({ class: 'paused', cause: '08006' });
+    expect(metrics.recordDependencyOutage).toHaveBeenCalledOnce();
+  });
+
+  it('pauses when a rejection confirmation reports a dependency outage', async () => {
+    const { instance, metrics } = processor({
+      persist: async () => ({ class: 'dependency_unavailable', cause: '08006' }),
+    });
+    expect(
+      await instance.process({
+        brokerUserId: 'audit-producer-dev',
+        messageId: 'm',
+        body: bodyOf(event({ schemaVersion: '2.0' })),
+      }),
     ).toEqual({ class: 'paused', cause: '08006' });
     expect(metrics.recordDependencyOutage).toHaveBeenCalledOnce();
   });

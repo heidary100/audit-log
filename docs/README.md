@@ -91,11 +91,19 @@ Other documents summarize and link to it.
 | [retention.md](retention.md) | Hot retention, archival design, backup versus archive | Proposed |
 | [mvp-scope.md](mvp-scope.md) | MVP scope, acceptance criteria, deferred features | Proposed |
 | [development.md](development.md) | Repository conventions, local environment, toolchain, testing, phase map | Proposed |
+| [console-production-handoff.md](console-production-handoff.md) | Console production image/server contract for the DevOps handoff | Proposed |
+| [deployment/devops-handoff.md](deployment/devops-handoff.md) | Image, identity, mount, health, network and DevOps handoff contract for Phase 2 | Proposed |
+| [deployment/production-ingestion-blockers.md](deployment/production-ingestion-blockers.md) | Production-ingestion blocker designs and recommendations (T1, M1, M4/O1, O2, A3, A5, T6, T14, T5, continuous drift) | Proposed |
+| [deployment/staging-readiness.md](deployment/staging-readiness.md) | Synthetic-data staging acceptance checklist and stop conditions | Proposed |
 | [adr/](adr/) | Architecture decision records 0001–0012 | Proposed (all) |
 | [reviews/phase-1.5-resolution.md](reviews/phase-1.5-resolution.md) | Phase 1.5 findings (F-*nn*), decisions (D-*nn*), validation evidence | Historical record |
 | [reviews/documentation-review-2026-12-06.md](reviews/documentation-review-2026-12-06.md) | Findings R-*nn*, documentation changes, external verification | Review record |
 | [reviews/m1-foundation-acceptance-2026-12-06.md](reviews/m1-foundation-acceptance-2026-12-06.md) | M1 acceptance: scope, independent reviews, verification, production blockers | Historical record |
 | [reviews/m4-final-acceptance-2026-12-08.md](reviews/m4-final-acceptance-2026-12-08.md) | M4 acceptance: scope, coverage, real expiry evidence, reviews, archive/sync, production blockers | Historical record |
+| [reviews/phase2-baseline-and-preservation-2026-12-13.md](reviews/phase2-baseline-and-preservation-2026-12-13.md) | Phase 2 baseline, protected-resource and preservation evidence | Evidence record |
+| [reviews/phase2-peer-review-remediation-2026-12-13.md](reviews/phase2-peer-review-remediation-2026-12-13.md) | Phase 2 reconciliation matrix for the 13 December review labels | Evidence record |
+| [reviews/phase2-owner-authorization-2026-12-13.md](reviews/phase2-owner-authorization-2026-12-13.md) | Phase 2 runtime owner authorization | Evidence record |
+| [reviews/console-owner-authorization-2026-12-13.md](reviews/console-owner-authorization-2026-12-13.md) | Console production/i18n owner authorization | Evidence record |
 
 ## Maintenance rules
 

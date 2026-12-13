@@ -68,6 +68,7 @@ function fakeAdapter(): {
     cancel: vi.fn(async () => undefined),
     ack: vi.fn(),
     nack: vi.fn(),
+    reject: vi.fn(),
     close: vi.fn(async () => undefined),
     onClose: vi.fn(),
     onError: vi.fn(),
@@ -125,6 +126,7 @@ describe.skipIf(!integrationEnabled)('consumer transaction timeout handling', ()
       securityAlert: () => undefined,
       rejection: () => undefined,
       outage: () => undefined,
+      internalFailure: () => undefined,
       query: () => undefined,
     };
 

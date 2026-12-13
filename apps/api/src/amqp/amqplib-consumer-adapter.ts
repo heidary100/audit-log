@@ -74,6 +74,10 @@ class AmqplibConsumerChannel implements ConsumerChannel {
     this.channel.nack(delivery.raw as ConsumeMessage, false, requeue);
   }
 
+  reject(delivery: ConsumerDelivery, requeue: boolean): void {
+    this.channel.reject(delivery.raw as ConsumeMessage, requeue);
+  }
+
   async close(): Promise<void> {
     await this.channel.close();
   }

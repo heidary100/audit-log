@@ -18,6 +18,7 @@ describe('PrometheusIngestMetrics', () => {
     metrics.recordDependencyOutage();
     metrics.recordConnectionLossRedelivery();
     metrics.recordDeliveryCount(4);
+    metrics.recordInternalFailure();
     metrics.syncRejectionBudget(7, 0.25);
 
     const exposition = await metricsRegistry.metrics();
@@ -26,6 +27,8 @@ describe('PrometheusIngestMetrics', () => {
     expect(exposition).toContain('audit_ingest_rejection_duplicates_total 1');
     expect(exposition).toContain('audit_ingest_dependency_outages_total 1');
     expect(exposition).toContain('audit_ingest_connection_loss_redeliveries_total 1');
+    expect(exposition).toContain('audit_ingest_internal_failures_total 1');
+    expect(exposition).toMatch(/^audit_ingest_internal_failures_total 1$/m);
     expect(exposition).toContain('audit_ingest_processing_seconds_count');
     expect(exposition).toContain('audit_event_receipt_lag_seconds_count');
     expect(exposition).toContain('audit_ingest_delivery_count_count');

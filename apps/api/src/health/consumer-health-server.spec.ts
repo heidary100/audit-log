@@ -128,6 +128,83 @@ describe('createConsumerHealthRequestHandler', () => {
     expect(JSON.parse(state.body)).toEqual({ status: 'ok' });
   });
 
+  it('requires a verified policy attestation before reporting ready', async () => {
+    const query = vi.fn(async () => ({ rows: [{ '?column?': 1 }], rowCount: 1 }));
+    const ready = createConsumerHealthRequestHandler(
+      options({
+        database: databaseWith(query),
+        isPolicyAttested: () => true,
+      }),
+    );
+    const readyResponse = fakeResponse();
+    await ready(fakeRequest('/health/ready'), readyResponse.response);
+    expect(readyResponse.state.statusCode).toBe(200);
+
+    const notAttested = createConsumerHealthRequestHandler(
+      options({
+        database: databaseWith(query),
+        isPolicyAttested: () => false,
+      }),
+    );
+    const { response, state } = fakeResponse();
+    await notAttested(fakeRequest('/health/ready'), response);
+    expect(query).toHaveBeenCalledOnce();
+    expect(state.statusCode).toBe(503);
+    expect(JSON.parse(state.body)).toEqual({
+      type: 'about:blank',
+      title: 'Policy attestation unresolved',
+      status: 503,
+      detail:
+        'Readiness probe failed: the policy-attestation startup gate has not produced a verified success.',
+    });
+  });
+
+  it('reports ready only when initialization and policy attestation are both true', async () => {
+    const query = vi.fn(async () => ({ rows: [{ '?column?': 1 }], rowCount: 1 }));
+    const notInitialized = createConsumerHealthRequestHandler(
+      options({
+        database: databaseWith(query),
+        isInitialized: () => false,
+        isPolicyAttested: () => true,
+      }),
+    );
+    const notInitializedResponse = fakeResponse();
+    await notInitialized(
+      fakeRequest('/health/ready'),
+      notInitializedResponse.response,
+    );
+    expect(notInitializedResponse.state.statusCode).toBe(503);
+    expect(JSON.parse(notInitializedResponse.state.body).title).toBe(
+      'Consumer not ready',
+    );
+
+    const notAttested = createConsumerHealthRequestHandler(
+      options({
+        database: databaseWith(query),
+        isInitialized: () => true,
+        isPolicyAttested: () => false,
+      }),
+    );
+    const notAttestedResponse = fakeResponse();
+    await notAttested(fakeRequest('/health/ready'), notAttestedResponse.response);
+    expect(notAttestedResponse.state.statusCode).toBe(503);
+    expect(JSON.parse(notAttestedResponse.state.body).title).toBe(
+      'Policy attestation unresolved',
+    );
+
+    const ready = createConsumerHealthRequestHandler(
+      options({
+        database: databaseWith(query),
+        isInitialized: () => true,
+        isPolicyAttested: () => true,
+      }),
+    );
+    const readyResponse = fakeResponse();
+    await ready(fakeRequest('/health/ready'), readyResponse.response);
+    expect(readyResponse.state.statusCode).toBe(200);
+    expect(JSON.parse(readyResponse.state.body)).toEqual({ status: 'ok' });
+  });
+
   it('GET /health/ready returns 503 when the consumer has not initialized', async () => {
     const query = vi.fn();
     const handler = createConsumerHealthRequestHandler(

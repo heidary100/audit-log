@@ -1,8 +1,20 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { LanguageProvider } from '../../i18n/LanguageContext.js';
 import { JsonViewer } from './JsonViewer.js';
 
 describe('JsonViewer', () => {
+  it('translates summaries and redaction markers in Persian', () => {
+    render(
+      <LanguageProvider initialLanguage="fa">
+        <JsonViewer value={{ secret: '[REDACTED]' }} label="metadata" />
+        <JsonViewer value={['a']} />
+      </LanguageProvider>,
+    );
+    expect(screen.getByText('پوشانده‌شده')).toBeInTheDocument();
+    expect(screen.getByText('metadata (1 فیلد)')).toBeInTheDocument();
+    expect(screen.getByText('آرایه (1 مورد)')).toBeInTheDocument();
+  });
   it('renders strings, numbers, booleans and null as inert text', () => {
     const { container } = render(
       <div>

@@ -46,11 +46,12 @@ versions; never use floating `latest`.
   (`sequence < total`) → `source.product`/`source.environment` authorization
   → UTC normalization → redaction → `contentHash` (SHA-256 of RFC 8785
   serialization of the canonical event).
-- Five outcome classes: accepted · idempotent duplicate · permanent
+- Six outcome classes: accepted · idempotent duplicate · permanent
   rejection (write `ingestion_rejections`, then ack) · dependency/storage
   outage (pause: `basic.cancel` + `basic.nack(requeue=true)`, never ack,
   never dead-letter the backlog) · transient failure (bounded retries, then
-  `PROCESSING_FAILED`).
+  `PROCESSING_FAILED`) · unexpected internal processing failure
+  (`basic.reject(requeue=true)`, bounded by the shared broker delivery limit).
 - Acknowledgement only after the commit of the event row or the rejection
   row.
 - Redaction: mandatory recursive deny-list key masking on free-form objects;

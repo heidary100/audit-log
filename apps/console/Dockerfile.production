@@ -1,0 +1,91 @@
+# Production image for the Admin Audit Logging read-only web console.
+#
+# Additive: apps/console/Dockerfile remains the development image and
+# infra/docker-compose.yml is unchanged (DevOps-owned). The runtime image
+# contains only the static build and the dependency-free server; it has no
+# Vite, no dev server and no frontend secrets.
+#
+# Build from the repository root (the console is a pnpm workspace package):
+#   docker build -f apps/console/Dockerfile.production \
+#     --build-arg VITE_KEYCLOAK_URL=https://<operator-keycloak-origin> \
+#     --build-arg VITE_KEYCLOAK_REALM=<operator-realm> \
+#     --build-arg VITE_KEYCLOAK_CLIENT_ID=<operator-console-client> \
+#     -t audit-console-prod .
+#
+# The Keycloak URL/realm/client are public, non-secret build inputs baked into
+# the browser bundle. They must not be the development realm/client, a
+# placeholder, a loopback host or a non-HTTPS URL (the production configuration
+# guard in src/lib/config.ts rejects those at runtime).
+FROM public.ecr.aws/docker/library/node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS base
+
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        openssl \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN corepack enable \
+    && corepack prepare pnpm@12.17.0 --activate \
+    && pnpm --version
+
+WORKDIR /app
+
+FROM base AS build
+
+# Frozen workspace install from the committed lockfile.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json ./apps/api/package.json
+COPY apps/console/package.json ./apps/console/package.json
+COPY packages/contracts/package.json ./packages/contracts/package.json
+RUN pnpm install --frozen-lockfile
+
+COPY . .
+
+# Public build-time configuration. No secret or runtime credential is accepted.
+ARG VITE_KEYCLOAK_URL
+ARG VITE_KEYCLOAK_REALM
+ARG VITE_KEYCLOAK_CLIENT_ID
+ARG VITE_API_BASE_URL=""
+ARG VITE_AUTH_DISABLED=false
+
+ENV VITE_BUILD_TARGET=production \
+    VITE_KEYCLOAK_URL=${VITE_KEYCLOAK_URL} \
+    VITE_KEYCLOAK_REALM=${VITE_KEYCLOAK_REALM} \
+    VITE_KEYCLOAK_CLIENT_ID=${VITE_KEYCLOAK_CLIENT_ID} \
+    VITE_API_BASE_URL=${VITE_API_BASE_URL} \
+    VITE_AUTH_DISABLED=${VITE_AUTH_DISABLED}
+
+RUN test -n "${VITE_KEYCLOAK_URL}" \
+    && test -n "${VITE_KEYCLOAK_REALM}" \
+    && test -n "${VITE_KEYCLOAK_CLIENT_ID}" \
+    && test -z "${VITE_API_BASE_URL}" \
+    && test "${VITE_AUTH_DISABLED}" != "true" \
+    && pnpm -C apps/console build \
+    && test -f apps/console/dist/index.html \
+    && grep -q 'dir="rtl"' apps/console/dist/index.html
+
+# Static runtime only: no workspace, no node_modules, no Vite.
+FROM base AS runtime
+
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=8080 \
+    API_UPSTREAM=http://api:3100
+
+# Non-root identity. The console does not need to write anywhere.
+RUN groupadd --gid 10000 audit \
+    && useradd --uid 10004 --gid 10000 --no-create-home \
+        --shell /usr/sbin/nologin console
+
+WORKDIR /app
+
+COPY --from=build /app/apps/console/dist ./dist
+COPY apps/console/server.mjs ./server.mjs
+
+USER 10004:10000
+
+EXPOSE 8080
+
+CMD ["node", "server.mjs"]

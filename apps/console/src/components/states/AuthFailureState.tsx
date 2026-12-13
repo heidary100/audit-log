@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n/LanguageContext.js';
 import { ErrorState } from './ErrorState.js';
 import { UnauthorizedState } from './UnauthorizedState.js';
 
@@ -17,19 +18,21 @@ export function AuthFailureState({
   onSignIn,
   onSignOut,
 }: AuthFailureStateProps) {
+  const { t } = useTranslation();
+
   if (isDevelopmentBypass) {
     return (
       <UnauthorizedState
-        title="Development bypass has no bearer token"
-        description="Keycloak authentication is disabled for this development build, so no access token can be sent to the audit API. The API remains authoritative; this is not production authentication. Disable the development bypass and sign in, or use a development API that accepts no bearer token."
+        title={t('state.authDevTitle')}
+        description={t('state.authDevDescription')}
         {...(onSignOut !== undefined ? { onSignOut } : {})}
       />
     );
   }
   return (
     <ErrorState
-      title="Sign in again"
-      message="Your audit session has ended. Sign in again to continue."
+      title={t('state.sessionTitle')}
+      message={t('state.sessionMessage')}
       onRetry={onSignIn}
     />
   );

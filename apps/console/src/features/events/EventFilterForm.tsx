@@ -4,12 +4,13 @@ import {
   type EventQueryState,
 } from '../../lib/event-query-state.js';
 import { Button } from '../../components/ui/Button.js';
+import { useTranslation } from '../../i18n/LanguageContext.js';
 import {
   FILTER_ENUM_OPTIONS,
-  FILTER_LABELS,
+  FILTER_LABEL_KEYS,
   FILTER_LIMIT_PRESETS,
   FILTER_ORDER_OPTIONS,
-  FILTER_PLACEHOLDERS,
+  FILTER_PLACEHOLDER_KEYS,
   buildQueryFromDraft,
   draftFromQuery,
   type FilterBuildError,
@@ -72,6 +73,7 @@ export function EventFilterForm({
   timeZone = LocalTimeZone(),
 }: EventFilterFormProps) {
   const formId = useId();
+  const { t } = useTranslation();
   const [draft, setDraft] = useState<FilterDraft>(() =>
     draftFromQuery(query, timeZone),
   );
@@ -87,7 +89,11 @@ export function EventFilterForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const result = buildQueryFromDraft(draft, timeZone);
+    const result = buildQueryFromDraft(draft, timeZone, {
+      dstNonexistent: t('filters.error.dstNonexistent'),
+      invalidLocalDateTime: t('filters.error.invalidLocalDateTime'),
+      invalidLimit: t('filters.error.limit'),
+    });
     if (!result.ok) {
       setError(result.error);
       return;
@@ -106,25 +112,31 @@ export function EventFilterForm({
     return error?.field === field ? error.message : undefined;
   }
 
+  function placeholderFor(name: keyof typeof FILTER_PLACEHOLDER_KEYS): string {
+    // Every text-input filter in the form has a placeholder key; the select
+    // filters never call this helper.
+    return t(FILTER_PLACEHOLDER_KEYS[name]!);
+  }
+
   return (
     <form
-      aria-label="Audit event filters"
+      aria-label={t('filters.formLabel')}
       className="mb-4 rounded-lg border border-border bg-card p-4"
       onSubmit={submit}
       noValidate
     >
       <fieldset className="mb-4">
         <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Time ranges
+          {t('filters.timeRanges')}
         </legend>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {(['from', 'to', 'receivedFrom', 'receivedTo'] as const).map((name) => (
             <Field
               key={name}
-              label={FILTER_LABELS[name]}
+              label={t(FILTER_LABEL_KEYS[name])}
               htmlFor={`${formId}-${name}`}
               error={errorFor(name)}
-              hint="Local time; sent as RFC 3339 UTC"
+              hint={t('filters.localTimeHint')}
             >
               <input
                 id={`${formId}-${name}`}
@@ -141,13 +153,13 @@ export function EventFilterForm({
 
       <fieldset className="mb-4">
         <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Classification
+          {t('filters.classification')}
         </legend>
         <div className="grid gap-3 sm:grid-cols-3">
           {(['category', 'action', 'outcome'] as const).map((name) => (
             <Field
               key={name}
-              label={FILTER_LABELS[name]}
+              label={t(FILTER_LABEL_KEYS[name])}
               htmlFor={`${formId}-${name}`}
               error={errorFor(name)}
             >
@@ -158,7 +170,7 @@ export function EventFilterForm({
                 aria-invalid={errorFor(name) !== undefined}
                 onChange={(event) => updateValue(name, event.target.value)}
               >
-                <option value="">Any</option>
+                <option value="">{t('common.any')}</option>
                 {(FILTER_ENUM_OPTIONS[name] as readonly string[]).map((option) => (
                   <option key={option} value={option}>
                     {option}
@@ -172,7 +184,7 @@ export function EventFilterForm({
 
       <details className="mb-4 rounded-md border border-border px-3 py-2" open>
         <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Advanced filters
+          {t('filters.advanced')}
         </summary>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {(
@@ -193,7 +205,7 @@ export function EventFilterForm({
             return (
               <Field
                 key={name}
-                label={FILTER_LABELS[name]}
+                label={t(FILTER_LABEL_KEYS[name])}
                 htmlFor={`${formId}-${name}`}
                 error={errorFor(name)}
               >
@@ -203,7 +215,7 @@ export function EventFilterForm({
                     type="text"
                     className={INPUT_CLASS}
                     value={draft.values[name]}
-                    placeholder={FILTER_PLACEHOLDERS[name]}
+                    placeholder={placeholderFor(name)}
                     aria-invalid={errorFor(name) !== undefined}
                     onChange={(event) => updateValue(name, event.target.value)}
                   />
@@ -215,7 +227,7 @@ export function EventFilterForm({
                     aria-invalid={errorFor(name) !== undefined}
                     onChange={(event) => updateValue(name, event.target.value)}
                   >
-                    <option value="">Any</option>
+                    <option value="">{t('common.any')}</option>
                     {options.map((option) => (
                       <option key={option} value={option}>
                         {option}
@@ -230,7 +242,11 @@ export function EventFilterForm({
       </details>
 
       <div className="flex flex-wrap items-end gap-3">
-        <Field label="Ordering" htmlFor={`${formId}-order`} error={errorFor('order')}>
+        <Field
+          label={t('filters.ordering')}
+          htmlFor={`${formId}-order`}
+          error={errorFor('order')}
+        >
           <select
             id={`${formId}-order`}
             className={INPUT_CLASS}
@@ -251,10 +267,12 @@ export function EventFilterForm({
           </select>
         </Field>
         <Field
-          label="Page size"
+          label={t('filters.pageSize')}
           htmlFor={`${formId}-limit`}
           error={errorFor('limit')}
-          hint={`Presets: ${FILTER_LIMIT_PRESETS.join(', ')}; custom 1–200`}
+          hint={t('filters.limitHint', {
+            presets: FILTER_LIMIT_PRESETS.join(', '),
+          })}
         >
           <input
             id={`${formId}-limit`}
@@ -277,23 +295,21 @@ export function EventFilterForm({
           </datalist>
         </Field>
         <div className="flex items-center gap-2">
-          <Button type="submit">Apply filters</Button>
+          <Button type="submit">{t('filters.apply')}</Button>
           <Button type="button" variant="outline" onClick={reset}>
-            Clear filters
+            {t('filters.clear')}
           </Button>
         </div>
       </div>
 
       {draft.order === 'receivedAt.asc' ? (
         <p className="mt-3 max-w-3xl text-xs text-muted-foreground">
-          Newest events appear after the ingestion visibility lag; this ordering
-          is not real-time.
+          {t('filters.receivedAscNote')}
         </p>
       ) : null}
 
       <p className="mt-3 text-[11px] text-muted-foreground">
-        Filters and page size are shareable in the URL. The opaque pagination
-        cursor stays in this browser history entry, never in the URL.
+        {t('filters.shareNote')}
       </p>
     </form>
   );

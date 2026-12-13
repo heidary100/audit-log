@@ -77,6 +77,15 @@ groups:
           summary: Delivery count approaching the development delivery limit
           description: Development default is 80 percent of delivery limit 20; T9 still owns the production threshold.
 
+      - alert: AuditInternalConsumerFailures
+        expr: increase(audit_ingest_internal_failures_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: Unexpected internal ingestion failures observed
+          description: An unclassified internal exception was settled with basic.reject(requeue=true); inspect bounded logs and the restricted DLQ. No payload, SQL text, token or exception message is exposed here.
+
       - alert: AuditDlqDepth
         expr: rabbitmq_queue_messages{queue="audit.events.dlq"} > 0
         for: 0m

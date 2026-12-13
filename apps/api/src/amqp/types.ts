@@ -21,6 +21,7 @@ export interface ConsumerChannel {
   cancel(consumerTag: string): Promise<void>;
   ack(delivery: ConsumerDelivery): void;
   nack(delivery: ConsumerDelivery, requeue: boolean): void;
+  reject(delivery: ConsumerDelivery, requeue: boolean): void;
   close(): Promise<void>;
   onClose(handler: () => void): void;
   onError(handler: (error: Error) => void): void;

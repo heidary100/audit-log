@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import type { StoredEvent } from '../../api/types.js';
+import { useTranslation } from '../../i18n/LanguageContext.js';
 import { Badge, type BadgeVariant } from '../../components/ui/Badge.js';
 
 const OUTCOME_VARIANTS: Record<string, BadgeVariant> = {
@@ -46,24 +47,41 @@ function sourceLabel(event: StoredEvent): string {
 
 /** Semantic, read-only audit event table. */
 export function EventTable({ items }: { items: readonly StoredEvent[] }) {
+  const { t } = useTranslation();
+
   return (
     <div className="overflow-x-auto rounded-lg border border-border bg-card">
-      <table className="w-full border-collapse text-left text-sm">
-        <caption className="sr-only">
-          Stored audit events. Selecting an event opens its read-only detail.
-          Actor identifiers are never displayed in this list.
-        </caption>
+      <table className="w-full border-collapse text-start text-sm">
+        <caption className="sr-only">{t('table.caption')}</caption>
         <thead>
           <tr className="border-b border-border text-[11px] uppercase tracking-wide text-muted-foreground">
-            <th scope="col" className="px-3 py-2 font-medium">Occurred</th>
-            <th scope="col" className="px-3 py-2 font-medium">Category</th>
-            <th scope="col" className="px-3 py-2 font-medium">Action</th>
-            <th scope="col" className="px-3 py-2 font-medium">Outcome</th>
-            <th scope="col" className="px-3 py-2 font-medium">Actor type</th>
-            <th scope="col" className="px-3 py-2 font-medium">Actor ID</th>
-            <th scope="col" className="px-3 py-2 font-medium">Entity</th>
-            <th scope="col" className="px-3 py-2 font-medium">Source</th>
-            <th scope="col" className="px-3 py-2 font-medium">Event ID</th>
+            <th scope="col" className="px-3 py-2 text-start font-medium">
+              {t('table.occurred')}
+            </th>
+            <th scope="col" className="px-3 py-2 text-start font-medium">
+              {t('table.category')}
+            </th>
+            <th scope="col" className="px-3 py-2 text-start font-medium">
+              {t('table.action')}
+            </th>
+            <th scope="col" className="px-3 py-2 text-start font-medium">
+              {t('table.outcome')}
+            </th>
+            <th scope="col" className="px-3 py-2 text-start font-medium">
+              {t('table.actorType')}
+            </th>
+            <th scope="col" className="px-3 py-2 text-start font-medium">
+              {t('table.actorId')}
+            </th>
+            <th scope="col" className="px-3 py-2 text-start font-medium">
+              {t('table.entity')}
+            </th>
+            <th scope="col" className="px-3 py-2 text-start font-medium">
+              {t('table.source')}
+            </th>
+            <th scope="col" className="px-3 py-2 text-start font-medium">
+              {t('table.eventId')}
+            </th>
           </tr>
         </thead>
         <tbody>

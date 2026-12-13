@@ -4,6 +4,7 @@ import {
   deliveryCount as deliveryCountHistogram,
   eventReceiptLagSeconds,
   ingestDependencyOutagesTotal,
+  ingestInternalFailuresTotal,
   ingestMessagesTotal,
   ingestPaused,
   ingestProcessingSeconds,
@@ -26,6 +27,7 @@ export interface IngestMetrics {
   recordDependencyOutage(): void;
   recordConnectionLossRedelivery(): void;
   recordDeliveryCount(count: number): void;
+  recordInternalFailure(): void;
   syncRejectionBudget(rows: number, ratio: number): void;
 }
 
@@ -68,6 +70,10 @@ export class PrometheusIngestMetrics implements IngestMetrics {
 
   recordDeliveryCount(count: number): void {
     deliveryCountHistogram.observe(count);
+  }
+
+  recordInternalFailure(): void {
+    ingestInternalFailuresTotal.inc();
   }
 
   syncRejectionBudget(rows: number, ratio: number): void {

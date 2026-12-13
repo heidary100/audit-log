@@ -164,6 +164,32 @@ describe('insertAcceptedEvent', () => {
     expect(await insertAcceptedEvent(db, record)).toEqual({ class: 'duplicate' });
   });
 
+  it('returns dependency_unavailable when the eventId confirmation query fails', async () => {
+    const db = fakeDb(async (text) => {
+      if (text.includes('INSERT INTO audit_events')) {
+        throw { code: '23505', constraint: EVENT_ID_CONSTRAINT };
+      }
+      throw { code: '08006' };
+    });
+    expect(await insertAcceptedEvent(db, record)).toEqual({
+      class: 'dependency_unavailable',
+      cause: '08006',
+    });
+  });
+
+  it('returns dependency_unavailable when the batch-position confirmation query fails', async () => {
+    const db = fakeDb(async (text) => {
+      if (text.includes('INSERT INTO audit_events')) {
+        throw { code: '23505', constraint: BATCH_POSITION_CONSTRAINT };
+      }
+      throw new Error('socket closed');
+    });
+    expect(await insertAcceptedEvent(db, record)).toEqual({
+      class: 'dependency_unavailable',
+      cause: 'unknown database error',
+    });
+  });
+
   it.each([
     ['40001', { class: 'transient_failure', cause: '40001' }],
     ['40P01', { class: 'transient_failure', cause: '40P01' }],

@@ -17,6 +17,7 @@ export default defineConfig({
     environment: 'node',
     globals: false,
     include: ['dist-test/src/**/*.spec.js', 'dist-test/test/**/*.{spec,e2e-spec}.js'],
+    exclude: ['**/node_modules/**', 'dist-test/test/broker-disposable/**'],
     env: {
       NODE_ENV: 'test',
       PORT: '3100',
@@ -39,7 +40,11 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['dist-test/src/**/*.js'],
-      exclude: ['dist-test/src/**/*.spec.js', 'dist-test/src/generated/**'],
+      exclude: [
+        'dist-test/src/**/*.spec.js',
+        'dist-test/src/generated/**',
+        'dist-test/test/broker-disposable/**',
+      ],
       excludeAfterRemap: false,
       reporter: ['text', 'html'],
       thresholds: {

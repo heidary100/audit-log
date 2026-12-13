@@ -168,6 +168,20 @@ describe('validateEnv', () => {
       'AMQP_BOOTSTRAP_URL',
       'RABBITMQ_MANAGEMENT_URL',
       'AMQP_PRODUCER_URL',
+      'RABBITMQ_POLICY_MANAGEMENT_URL',
+      'RABBITMQ_POLICY_MANAGER_USER',
+      'RABBITMQ_POLICY_MANAGER_PASSWORD',
+      'RABBITMQ_POLICY_AUDIT_FILE',
+      'RABBITMQ_POLICY_MANAGED_NAME',
+      'RABBITMQ_POLICY_MANAGED_PATTERN',
+      'RABBITMQ_POLICY_MANAGED_PRIORITY',
+      'RABBITMQ_POLICY_DELAYED_RETRY_TYPE',
+      'RABBITMQ_POLICY_DELAYED_RETRY_MIN',
+      'RABBITMQ_POLICY_DELAYED_RETRY_MAX',
+      'RABBITMQ_POLICY_DELIVERY_LIMIT',
+      'RABBITMQ_POLICY_OWNERSHIP_ALLOWLIST',
+      'RABBITMQ_POLICY_APPROVED_QUEUES',
+      'RABBITMQ_POLICY_APPROVAL_REFERENCE',
       'DATABASE_MIGRATION_URL',
       'DATABASE_BOOTSTRAP_URL',
       'KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME',
@@ -478,6 +492,14 @@ describe('validateEnv', () => {
       expect(() => validateEnv({ ...fullConfig(), RABBITMQ_MAX_MESSAGE_SIZE: '1.5' })).toThrow(
         /RABBITMQ_MAX_MESSAGE_SIZE must be an integer >= 1/,
       );
+    });
+
+    it('rejects RABBITMQ_DELIVERY_LIMIT=-1 and other non-positive values', () => {
+      for (const value of ['-1', '0', '1.5', 'abc']) {
+        expect(() =>
+          validateEnv({ ...fullConfig(), RABBITMQ_DELIVERY_LIMIT: value }),
+        ).toThrow(/RABBITMQ_DELIVERY_LIMIT must be an integer >= 1/);
+      }
     });
 
     it('enforces the payload limit boundaries 1 and 65536 and rejects 65537', () => {

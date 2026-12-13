@@ -64,7 +64,8 @@ curl -sS -X POST http://127.0.0.1:8180/realms/audit-dev/protocol/openid-connect/
 
 The realm also defines the development-only public browser client
 `audit-console` for the console at **`http://127.0.0.1:5174`** (`localhost` is
-not registered):
+not registered; the development console redirects the Vite-printed `localhost`
+URL to this canonical origin before auth initializes):
 
 | Setting | Exact development value |
 |---|---|

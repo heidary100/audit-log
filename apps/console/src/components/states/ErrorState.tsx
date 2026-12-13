@@ -1,3 +1,4 @@
+import { useTranslation } from '../../i18n/LanguageContext.js';
 import { AlertIcon } from '../icons.js';
 import { Button } from '../ui/Button.js';
 
@@ -7,11 +8,9 @@ export interface ErrorStateProps {
   onRetry?: () => void;
 }
 
-export function ErrorState({
-  title = 'Something went wrong',
-  message,
-  onRetry,
-}: ErrorStateProps) {
+export function ErrorState({ title, message, onRetry }: ErrorStateProps) {
+  const { t } = useTranslation();
+
   return (
     <div
       role="alert"
@@ -20,13 +19,15 @@ export function ErrorState({
       <span className="text-destructive" aria-hidden="true">
         <AlertIcon width={28} height={28} />
       </span>
-      <h2 className="text-base font-semibold text-foreground">{title}</h2>
+      <h2 className="text-base font-semibold text-foreground">
+        {title ?? t('state.errorTitle')}
+      </h2>
       {message !== undefined ? (
         <p className="max-w-md text-sm text-muted-foreground">{message}</p>
       ) : null}
       {onRetry !== undefined ? (
         <Button variant="outline" size="sm" onClick={onRetry} className="mt-1">
-          Try again
+          {t('common.tryAgain')}
         </Button>
       ) : null}
     </div>

@@ -9,6 +9,8 @@ function env(overrides: Record<string, string | undefined> = {}): NodeJS.Process
     AMQP_BOOTSTRAP_URL: 'amqp://audit-bootstrap:bootstrap-password@127.0.0.1:5672',
     AMQP_PRODUCER_URL: 'amqp://audit-producer-dev:producer-password@127.0.0.1:5672',
     AMQP_CONSUMER_URL: 'amqp://audit-consumer-dev:consumer-password@127.0.0.1:5672',
+    RABBITMQ_POLICY_MANAGER_USER: 'audit-policy-manager',
+    RABBITMQ_POLICY_MANAGER_PASSWORD: 'policy-manager-password',
     ...overrides,
   };
 }
@@ -39,6 +41,11 @@ describe('buildBrokerOperatorConfig', () => {
         username: 'audit-bootstrap',
         password: 'bootstrap-password',
         tags: 'administrator',
+      },
+      policyManagerAccount: {
+        username: 'audit-policy-manager',
+        password: 'policy-manager-password',
+        tags: 'policymaker',
       },
       producerAccount: {
         username: 'audit-producer-dev',
@@ -95,6 +102,8 @@ describe('buildBrokerOperatorConfig', () => {
     'AMQP_BOOTSTRAP_URL',
     'AMQP_PRODUCER_URL',
     'AMQP_CONSUMER_URL',
+    'RABBITMQ_POLICY_MANAGER_USER',
+    'RABBITMQ_POLICY_MANAGER_PASSWORD',
   ])('requires %s', (key) => {
     expect(() => buildBrokerOperatorConfig(env({ [key]: '' }))).toThrow(
       new RegExp(`${key} is required`),

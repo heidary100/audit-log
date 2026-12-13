@@ -60,6 +60,8 @@ export function buildBrokerOperatorConfig(env: NodeJS.ProcessEnv): BrokerOperato
     required(env, 'AMQP_CONSUMER_URL'),
     'audit-consumer-dev',
   );
+  const policyManagerUser = required(env, 'RABBITMQ_POLICY_MANAGER_USER');
+  const policyManagerPassword = required(env, 'RABBITMQ_POLICY_MANAGER_PASSWORD');
 
   const config: BrokerBootstrapConfig = {
     nodeEnv,
@@ -75,6 +77,11 @@ export function buildBrokerOperatorConfig(env: NodeJS.ProcessEnv): BrokerOperato
     maxLength: integer(env, 'RABBITMQ_MAX_LENGTH', 100_000, 1),
     maxLengthBytes: integer(env, 'RABBITMQ_MAX_LENGTH_BYTES', 104_857_600, 1),
     bootstrapAccount: { ...bootstrap, tags: 'administrator' },
+    policyManagerAccount: {
+      username: policyManagerUser,
+      password: policyManagerPassword,
+      tags: 'policymaker',
+    },
     producerAccount: { ...producer, tags: '' },
     consumerAccount: { ...consumer, tags: '' },
   };

@@ -1,4 +1,5 @@
 import { Badge } from '../../components/ui/Badge.js';
+import { useTranslation } from '../../i18n/LanguageContext.js';
 
 export interface JsonViewerProps {
   /** JSON-safe value returned by the API. */
@@ -10,10 +11,12 @@ export interface JsonViewerProps {
 }
 
 function Primitive({ value }: { value: unknown }) {
+  const { t } = useTranslation();
+
   if (typeof value === 'string') {
     return value === '[REDACTED]' ? (
       <span className="inline-flex items-center gap-1">
-        <Badge variant="warning">masked</Badge>
+        <Badge variant="warning">{t('common.masked')}</Badge>
         <span className="font-mono text-xs text-muted-foreground">[REDACTED]</span>
       </span>
     ) : (
@@ -34,13 +37,19 @@ function Primitive({ value }: { value: unknown }) {
   }
   return (
     <span className="text-xs text-muted-foreground">
-      Value can no longer be displayed.
+      {t('json.unavailable')}
     </span>
   );
 }
 
-function summary(label: string | undefined, fallback: string, count: number, noun: string): string {
-  return `${label ?? fallback} (${String(count)} ${noun}${count === 1 ? '' : 's'})`;
+function summary(
+  label: string | undefined,
+  fallback: string,
+  count: number,
+  singular: string,
+  plural: string,
+): string {
+  return `${label ?? fallback} (${String(count)} ${count === 1 ? singular : plural})`;
 }
 
 /**
@@ -49,6 +58,8 @@ function summary(label: string | undefined, fallback: string, count: number, nou
  * native disclosure elements and the caller constrains the scroll area.
  */
 export function JsonViewer({ value, label, depth = 0 }: JsonViewerProps) {
+  const { t } = useTranslation();
+
   if (Array.isArray(value)) {
     if (value.length === 0) {
       return <span className="font-mono text-xs text-muted-foreground">[]</span>;
@@ -56,12 +67,18 @@ export function JsonViewer({ value, label, depth = 0 }: JsonViewerProps) {
     return (
       <details open={depth < 1} className="min-w-0">
         <summary className="cursor-pointer text-xs text-muted-foreground">
-          {summary(label, 'Array', value.length, 'item')}
+          {summary(
+            label,
+            t('json.array'),
+            value.length,
+            t('json.itemSingular'),
+            t('json.itemPlural'),
+          )}
         </summary>
-        <ol className="mt-1 space-y-1 border-l border-border pl-3">
+        <ol className="mt-1 space-y-1 border-s border-border ps-3">
           {value.map((item, index) => (
             <li key={index} className="min-w-0">
-              <span className="mr-1 font-mono text-[11px] text-muted-foreground">
+              <span className="me-1 font-mono text-[11px] text-muted-foreground">
                 {index}:
               </span>
               <JsonViewer value={item} depth={depth + 1} />
@@ -80,15 +97,21 @@ export function JsonViewer({ value, label, depth = 0 }: JsonViewerProps) {
     return (
       <details open={depth < 1} className="min-w-0">
         <summary className="cursor-pointer text-xs text-muted-foreground">
-          {summary(label, 'Object', entries.length, 'field')}
+          {summary(
+            label,
+            t('json.object'),
+            entries.length,
+            t('json.fieldSingular'),
+            t('json.fieldPlural'),
+          )}
         </summary>
-        <dl className="mt-1 space-y-1 border-l border-border pl-3">
+        <dl className="mt-1 space-y-1 border-s border-border ps-3">
           {entries.map(([key, item]) => (
             <div key={key} className="min-w-0">
               <dt className="break-words font-mono text-[11px] text-muted-foreground">
                 {key}
               </dt>
-              <dd className="min-w-0 pl-2">
+              <dd className="min-w-0 ps-2">
                 <JsonViewer value={item} depth={depth + 1} />
               </dd>
             </div>

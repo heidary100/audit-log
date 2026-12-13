@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from '../../i18n/LanguageContext.js';
 import { Button } from '../ui/Button.js';
 
 export interface FilterPanelProps {
@@ -12,6 +13,7 @@ export interface FilterPanelProps {
  * Escape and return focus to the trigger.
  */
 export function FilterPanel({ isDesktop, children }: FilterPanelProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerId = useId();
@@ -35,14 +37,14 @@ export function FilterPanel({ isDesktop, children }: FilterPanelProps) {
         aria-controls={panelId}
         onClick={() => setOpen((current) => !current)}
       >
-        Filters
+        {t('filters.open')}
       </Button>
       <div
         id={panelId}
         ref={panelRef}
         tabIndex={-1}
         hidden={!open}
-        aria-label="Event filters panel"
+        aria-label={t('filters.panelLabel')}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();

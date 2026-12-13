@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { LanguageProvider } from '../../i18n/LanguageContext.js';
 import { Timestamp } from './Timestamp.js';
 
 describe('Timestamp', () => {
@@ -10,6 +11,16 @@ describe('Timestamp', () => {
     const time = screen.getByText(/Dec 5, 2026/);
     expect(time).toHaveAttribute('dateTime', '2026-12-05T09:50:00.000Z');
     expect(time).toHaveAttribute('title', '2026-12-05T09:50:00.000Z');
+    expect(screen.getByText('2026-12-05T09:50:00.000Z')).toBeInTheDocument();
+  });
+
+  it('formats the readable value in Persian while keeping the stored instant', () => {
+    render(
+      <LanguageProvider initialLanguage="fa">
+        <Timestamp value="2026-12-05T09:50:00.000Z" timeZone="UTC" />
+      </LanguageProvider>,
+    );
+    expect(screen.getByText(/۱۴ آذر ۱۴۰۵/)).toBeInTheDocument();
     expect(screen.getByText('2026-12-05T09:50:00.000Z')).toBeInTheDocument();
   });
 

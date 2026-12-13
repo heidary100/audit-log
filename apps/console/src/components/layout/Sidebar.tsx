@@ -1,19 +1,22 @@
 import { NavLink } from 'react-router-dom';
+import { useTranslation } from '../../i18n/LanguageContext.js';
 import { cn } from '../../lib/utils.js';
 import { LayersIcon, ListIcon } from '../icons.js';
 
 const ITEMS = [
-  { to: '/events', label: 'Audit Events', Icon: ListIcon },
-  { to: '/batches', label: 'Batches', Icon: LayersIcon },
+  { to: '/events', labelKey: 'nav.events', Icon: ListIcon },
+  { to: '/batches', labelKey: 'nav.batches', Icon: LayersIcon },
 ] as const;
 
 export function Sidebar() {
+  const { t } = useTranslation();
+
   return (
     <nav
-      aria-label="Primary"
-      className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-card px-3 py-2 md:w-56 md:flex-col md:overflow-visible md:border-b-0 md:border-r md:px-3 md:py-4"
+      aria-label={t('nav.primary')}
+      className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-card px-3 py-2 md:w-56 md:flex-col md:overflow-visible md:border-b-0 md:border-e md:px-3 md:py-4"
     >
-      {ITEMS.map(({ to, label, Icon }) => (
+      {ITEMS.map(({ to, labelKey, Icon }) => (
         <NavLink
           key={to}
           to={to}
@@ -27,7 +30,7 @@ export function Sidebar() {
           }
         >
           <Icon width={18} height={18} />
-          <span>{label}</span>
+          <span>{t(labelKey)}</span>
         </NavLink>
       ))}
     </nav>

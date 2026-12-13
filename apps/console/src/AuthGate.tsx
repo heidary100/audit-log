@@ -1,8 +1,11 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext.js';
+import { authFailureMessage } from './auth/failure-copy.js';
 import { AppShell } from './components/layout/AppShell.js';
+import { LanguageSwitcher } from './components/LanguageSwitcher.js';
 import { ErrorState } from './components/states/ErrorState.js';
 import { LoadingState } from './components/states/LoadingState.js';
+import { useTranslation } from './i18n/LanguageContext.js';
 import { BatchesRoute } from './routes/BatchesRoute.js';
 import { EventDetailRoute } from './routes/EventDetailRoute.js';
 import { EventListRoute } from './routes/EventListRoute.js';
@@ -11,6 +14,7 @@ import { SignInScreen } from './routes/SignInScreen.js';
 
 export function AuthGate() {
   const { status, error, dataEpoch } = useAuth();
+  const { t } = useTranslation();
 
   if (status === 'initializing' || status === 'callback') {
     return (
@@ -18,8 +22,8 @@ export function AuthGate() {
         <LoadingState
           label={
             status === 'callback'
-              ? 'Completing sign-in…'
-              : 'Connecting to identity provider…'
+              ? t('authGate.callback')
+              : t('authGate.connecting')
           }
         />
       </div>
@@ -28,16 +32,22 @@ export function AuthGate() {
 
   if (status === 'error') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4">
-        <div className="w-full max-w-md">
-          <ErrorState
-            title="Authentication unavailable"
-            message={
-              error?.message ??
-              'The identity provider could not be reached. Sign in again.'
-            }
-            onRetry={() => window.location.reload()}
-          />
+      <div className="flex min-h-screen flex-col bg-background p-4">
+        <div className="flex justify-end">
+          <LanguageSwitcher />
+        </div>
+        <div className="flex flex-1 items-center justify-center">
+          <div className="w-full max-w-md">
+            <ErrorState
+              title={t('authGate.errorTitle')}
+              message={
+                error !== null
+                  ? authFailureMessage(error, t)
+                  : t('authGate.errorFallback')
+              }
+              onRetry={() => window.location.reload()}
+            />
+          </div>
         </div>
       </div>
     );

@@ -1,0 +1,113 @@
+# Production image targets for the Admin Audit Logging Service.
+#
+# This file is additive: apps/api/Dockerfile remains the development image and
+# infra/docker-compose.yml is unchanged. Build from the repository root:
+#   docker build --target api      -f apps/api/Dockerfile.production -t audit-api-prod .
+#   docker build --target consumer -f apps/api/Dockerfile.production -t audit-consumer-prod .
+#   docker build --target verifier -f apps/api/Dockerfile.production -t audit-verifier-prod .
+#
+# No secrets, .env files or private keys are baked into the image. The runtime
+# uses compiled JavaScript (`dist/main.js`, `dist-runtime/scripts/*.js`), so
+# production does not depend on `tsx`. The Prisma datasource below is a
+# non-secret, throwaway build placeholder scoped to one RUN instruction.
+FROM public.ecr.aws/docker/library/node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS base
+
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        openssl \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN corepack enable \
+    && corepack prepare pnpm@12.17.0 --activate \
+    && pnpm --version
+
+WORKDIR /app
+
+FROM base AS build
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json ./apps/api/package.json
+COPY apps/console/package.json ./apps/console/package.json
+COPY packages/contracts/package.json ./packages/contracts/package.json
+RUN pnpm install --frozen-lockfile
+
+COPY . .
+
+# Compile the API (`dist/`) and the scripts + src runtime (`dist-runtime/`).
+RUN DATABASE_URL='postgresql://audit_app:build_only_placeholder@127.0.0.1:5432/audit_logs?schema=public' \
+        pnpm -C apps/api build \
+    && DATABASE_URL='postgresql://audit_app:build_only_placeholder@127.0.0.1:5432/audit_logs?schema=public' \
+        pnpm -C apps/api build:runtime \
+    && test -f apps/api/dist/main.js \
+    && test -f apps/api/dist-runtime/scripts/consumer.js \
+    && test -f apps/api/dist-runtime/scripts/policy-verifier.js
+
+# Runtime base. The full workspace install is retained deliberately so the
+# compiled scripts keep `dotenv`, Prisma and NestJS runtime dependencies; this
+# target is build-verified, not size-optimized. `APP_ROOT` lets scripts resolve
+# `config/` and `docs/schemas/` without a `.env` file in the image.
+FROM base AS runtime
+
+COPY --from=build /app /app
+
+# Distinct numeric identities for the OS boundary. The shared transport group
+# is 10000. Documented image contract:
+#   API        uid 10001 gid 10000
+#   consumer   uid 10002 gid 10000
+#   verifier   uid 10003 gid 10000
+# Directories:
+#   /var/lib/audit/challenges   2770 consumer:audit  (shared transport)
+#   /var/lib/audit/attestations 2750 verifier:audit  (verifier write, group read)
+#   /var/lib/audit/consumer     0700 consumer:audit  (acceptance state)
+#   /var/lib/audit/verifier     0700 verifier:audit  (sequence + lock)
+#   /var/lib/audit/keys         0755 root:root      (mounted keyring/private key)
+RUN groupadd --gid 10000 audit \
+    && useradd --uid 10001 --gid 10000 --no-create-home --shell /usr/sbin/nologin api \
+    && useradd --uid 10002 --gid 10000 --no-create-home --shell /usr/sbin/nologin consumer \
+    && useradd --uid 10003 --gid 10000 --no-create-home --shell /usr/sbin/nologin verifier \
+    && mkdir -p /var/lib/audit/challenges /var/lib/audit/attestations \
+        /var/lib/audit/consumer /var/lib/audit/verifier /var/lib/audit/keys \
+    && chown 10002:10000 /var/lib/audit/challenges \
+    && chmod 2770 /var/lib/audit/challenges \
+    && chown 10003:10000 /var/lib/audit/attestations \
+    && chmod 2750 /var/lib/audit/attestations \
+    && chown 10002:10000 /var/lib/audit/consumer \
+    && chmod 700 /var/lib/audit/consumer \
+    && chown 10003:10000 /var/lib/audit/verifier \
+    && chmod 700 /var/lib/audit/verifier \
+    && chown 0:0 /var/lib/audit/keys \
+    && chmod 755 /var/lib/audit/keys
+
+ENV NODE_ENV=production \
+    APP_ROOT=/app
+
+WORKDIR /app
+
+# API: compiled NestJS entrypoint, non-root. `HOST=0.0.0.0` is the container
+# internal bind; the operator/Compose layer decides whether to publish a port.
+FROM runtime AS api
+ENV HOST=0.0.0.0 \
+    PORT=3100
+USER 10001:10000
+EXPOSE 3100
+CMD ["node", "apps/api/dist/main.js"]
+
+# Consumer: compiled gated ingestion consumer, non-root. The authoritative
+# policy-attestation gate runs before any AMQP consumption.
+FROM runtime AS consumer
+ENV CONSUMER_METRICS_HOST=0.0.0.0 \
+    CONSUMER_METRICS_PORT=3101
+USER 10002:10000
+EXPOSE 3101
+CMD ["node", "apps/api/dist-runtime/scripts/consumer.js"]
+
+# Verifier: compiled verifier runtime, non-root. It binds loopback only and
+# publishes no HTTP port; do not add EXPOSE for 3102.
+FROM runtime AS verifier
+ENV POLICY_ATTESTATION_HEALTH_HOST=127.0.0.1 \
+    POLICY_ATTESTATION_HEALTH_PORT=3102
+USER 10003:10000
+CMD ["node", "apps/api/dist-runtime/scripts/policy-verifier.js"]

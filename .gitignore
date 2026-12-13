@@ -5,6 +5,7 @@ node_modules/
 dist/
 build/
 dist-test/
+dist-runtime/
 
 # Test output
 coverage/
@@ -15,6 +16,11 @@ coverage/
 .env.*
 !.env.example
 !.env.operator.example
+
+# Key material (never commit generated keys or certificates)
+*.pem
+*.key
+*.p12
 
 # Logs
 logs/

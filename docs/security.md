@@ -192,9 +192,234 @@ retained only as input to the T5 decision:
 ## 6. Dead-letter queue
 
 The broker DLQ is a safety net that may hold raw, unredacted bodies
-([messaging.md §5.3](messaging.md)): access restricted to operations, alert
-on every arrival, drained through the normal classification path. TTL and
-access policy are **[OPEN]**.
+([messaging.md §5.3](messaging.md)): access is restricted to operations, every
+arrival raises the alert `AuditDlqDepth`, and **no automatic replay, drain or
+purge tool is provided** by this change. TTL and access policy are **[OPEN]**
+(T6); retention is not reduced here. The service does not log or expose DLQ
+bodies: metrics and the development dashboard are count/status only.
+
+Unexpected internal processing failures may place the original message in the
+DLQ. The sanitized internal-failure log and the label-free
+`audit_ingest_internal_failures_total` counter deliberately contain no body,
+SQL text, token, secret, stack or unrestricted exception message. Phase 2 adds
+bounded `audit_policy_attestation_total{result=success|failure|timeout|error}`
+and an `audit_policy_verifier_ready` gauge; their labels and health endpoints
+carry no policy payload, key, credential or personal data. The isolated
+RabbitMQ 4.4.1 acceptance test uses a **classic** rejecting DLQ fixture
+(`x-max-length=1`, `x-overflow=reject-publish`): the first dead-letter fills
+it, the second is retained in the quorum source, and after the first is consumed
+the dead-letter worker retries automatically at
+`dead_letter_worker_publisher_confirm_timeout` (default **180000 ms**, about
+**179.3 s** observed). The disposable suite explicitly configures **1000 ms**,
+verifies `{ok,1000}` with `rabbitmqctl eval`, and observes the second message
+with its unique `messageId` and `x-death.reason=rejected` without a broker
+restart, application restart or manual source re-drive. The latest independent
+run observed **11282 ms** total settle window; the post-fix rerun observed
+**9011 ms** total and **1296 ms** after capacity; earlier runs observed
+**9607/1800 ms**, **7981/1413 ms**, **9124/1629 ms** and **6350/399 ms** (total /
+after-capacity). Across these observations the interval is roughly
+**6.3–11.3 s total** and **0.4–1.9 s after capacity**; the **998 ms** figure is a
+separate earlier restart observation. `{ok,1000}` is the authoritative
+configured timeout; all intervals include worker scheduling/stat detection and
+are not timeout measurements. The disposable test's total-window assertion is
+**30 s** to include scheduling/stat overhead; the post-capacity assertion stays
+**5 s**. An application restart is
+only an optional immediate-recovery operator action. At-least-once may
+duplicate; exactly-once is not claimed. The classic DLQ is a test fixture only;
+production uses a quorum DLQ. A quorum `max-length` is a soft bound and can
+overshoot, so it is not a true rejecting fixture; the same soft bound was
+observed for a non-DLQ quorum source under `reject-publish` (two messages
+retained), while a classic source nacked the second publish. The disposable
+harness uses a
+temporary host bind directory (a test-only fixture, removed after the run; not a
+production volume); a separate `docker restart` test preserved the pending
+transfer and both messages, and the worker recovered automatically after
+capacity was freed (separate earlier restart observation: **998 ms**, no
+application restart). Changing
+DLX/strategy/queue arguments while unconfirmed dead-letter messages exist can
+alter routing, retention and duplication; use an operator-safe procedure and
+avoid changes while the DLQ is unavailable or full. T6
+capacity/retention/access remains open. Sensitive real-application data is not
+authorized for a pilot until DLQ retention/access and producer sanitization are
+explicitly reviewed.
+
+## 6.1 Policy attestation protocol core (H5, Phase 1)
+
+This section documents the protocol core added in `apps/api/src/broker/`
+(`policy-attestation.ts`, `policy-challenge-store.ts`,
+`policy-consumer-verification.ts`, `policy-verifier-loop.ts`) and the canonical
+document contract `docs/schemas/policy-attestation.v1.schema.json`. Phase 2 wires
+the protocol into a dedicated verifier process and the consumer startup gate
+(`scripts/policy-verifier.ts`, `scripts/consumer.ts`); the API and the
+development Compose stack are unchanged, and Compose/service wiring remains a
+separate DevOps change.
+
+- **Trust boundaries.** The consumer writes a short-lived challenge into a
+  consumer-writable/verifier-read-only directory. A single active verifier reads
+  it, performs its own read-only policy observation, and writes a signed
+  success or bounded-failure attestation into a verifier-writable/
+  consumer-read-only directory. The challenge is untrusted input: the verifier
+  configuration, never the challenge, determines the expected environment,
+  broker cluster, vhost, queue and policy fingerprint. A challenge whose
+  expected binding differs from the verifier configuration receives a signed
+  `binding_mismatch` failure bound to the **challenge's** expected binding with
+  `observed: null`; the verifier's configured binding is never disclosed.
+  Challenge bindings are untrusted consumer display data: they must not carry
+  personal data, and a signed failure persists them only until the cleanup age.
+  Attestations should be `0600` unless an operator deliberately accepts
+  directory-readable files.
+- **Keys.** The operator-only Ed25519 private key lives in a mounted secret file.
+  The loader opens it with `O_NOFOLLOW`, `fstat`s the open handle, requires a
+  regular file, reads at most 16 KiB, and accepts only exact modes `0400` or
+  `0600`. Symlinks are not followed; Kubernetes-style symlinked secret mounts
+  must be copied to a regular file or projected as a regular file. The parent
+  directory must be a real non-symlink directory, not group/world writable, and
+  owned by root or the current uid (a `/run/secrets`-style `0755` root-owned
+  directory is acceptable). Consumers
+  receive only a public keyring. The keyring loader rejects group/world-writable
+  files and any PEM that parses or is labelled as private-key material. Key
+  rotation is supported by `keyId`: multiple trust anchors may coexist; an
+  unknown or removed `keyId` fails closed. Private keys never belong in consumer
+  configuration, Compose environment or the repository. Key owner, custody,
+  rotation, revocation and recovery remain the open `T14` decision.
+- **Challenge and attestation volumes.** Both directories are resolved without
+  intermediate symlinks: a configured path whose `realpath` differs from its
+  resolved lexical path fails closed. They must be real `0700` directories owned
+  by the expected uid (the process uid when available). Pre-existing directories
+  with any group/world permission or a different owner fail closed. Challenge
+  documents are `0600`, attestations `0600` (or explicitly `0644`), and both are
+  size-bounded (8 KiB), strictly parsed (no duplicate keys, lone surrogates or
+  non-finite numbers) and schema-validated. Writes are atomic (temp file, exact
+  mode applied on the open handle before file fsync, exclusive link/rename,
+  directory fsync); short writes are retried or fail, and a permissive umask
+  cannot loosen the document mode. **Phase 1 enforces a same-uid model**: the
+  consumer and verifier normally run as the same development identity, so the OS
+  does not separate them. A real read/write separation requires distinct uids and
+  operator-provisioned ACLs, which Phase 2 must design. The protocol requires a
+  local filesystem with atomic create/rename semantics; network filesystems such
+  as NFS are not supported because their lock and rename guarantees are
+  different. A local `mkdir`/`chmod`/open race against a same-uid attacker
+  remains an accepted operator-local limitation.
+- **Retention, cleanup and hostile entries.** Each verifier iteration runs
+  bounded cleanup before listing. Cleanup reclaims expired documents, stale
+  malformed/orphaned files, stale symlinks, aged empty directories and other
+  non-regular entries (FIFOs/sockets) without following symlinks, tolerates
+  `ENOENT` races, caps the entries examined per pass and fsyncs the directory
+  after removals. A document's expiry is trusted only after the challenge or
+  attestation parser validates it; invalid and far-future documents are aged by
+  the older of mtime and ctime so an attacker-set future mtime cannot defer
+  reclamation, and a maximum document-retention age (default 5 minutes,
+  matching the orphan age and the maximum challenge/attestation lifetime)
+  bounds far-future expiry. Unexpired attestations are kept until their signed
+  expiry so a consumer never races a keep-only-latest deletion. Listing skips
+  unreadable entries
+  (`EACCES`/`EPERM`/`EIO` mapped to a bounded `UNREADABLE` error), symlinks,
+  oversized/malformed documents, non-regular entries and traversal names per
+  entry, and challenges must be named exactly `<challengeId>.json` and are
+  deduplicated, so one hostile file or misnamed copy cannot disable the verifier.
+  `writeAttestation` reclaims expired attestations and retries the capacity check
+  once. Non-empty directories are not recursively deleted (removal requires
+  operator action) and can still consume the bound; empty directories and other
+  non-regular entries are reclaimed after the orphan age. Challenge flooding is
+  bounded by a per-directory file limit and a
+  per-consumer-instance rate limiter (default 8 per 30 s, global entry cap 1024
+  with expired-window eviction). In-process writes and public cleanup are
+  serialized so concurrent capacity checks cannot both admit a write past the
+  bound; cross-process writers remain an operator-local limitation. These bounds
+  protect against cooperating or accidental writers, **not** a hostile process
+  with directory write access; an adversarial boundary needs OS
+  permissions/quotas or a separate transport, which Phase 2 must design.
+- **Sequence state and single-active verifier.** The verifier holds an exclusive
+  lock file carrying an ownership token. Release reads the lock from an open
+  handle (`O_NOFOLLOW|O_NONBLOCK`, `fstat`, bounded read), verifies the token,
+  atomically renames the lock to a tombstone, re-reads the tombstone and only
+  removes it when the token still matches; a replacement that won the path is
+  restored and never deleted, and an absent path is tolerated. A partial
+  `chmod`/write/sync failure closes the handle and removes the lock this verifier
+  created. The sequence state uses `0600` exactly, is read from an open handle
+  with a post-read size bound and strict JSON parsing, and a non-`0600`
+  constructor mode fails closed. Lock, sequence and key parent directories must
+  be protected (`0700` or at least not group/world writable, expected owner);
+  key loaders enforce the non-writable-parent check. The verifier allocates a
+  durable monotonic sequence before signing each attestation. `stop()` clears
+  the interval, waits for the in-flight iteration and every queued durable
+  sequence write (`PolicySequenceState.idle()`), and only then releases the lock,
+  so a successor observes a higher sequence with no duplicate. A missing,
+  corrupt, loosened-mode or concurrent-owner state fails closed; the protocol
+  never silently resets the sequence. Operator recovery: stop the verifier,
+  confirm no process holds the lock, restore the sequence file from a known-good
+  backup (or explicitly initialize a new sequence after accepting the reset
+  risk), then restart. A stale lock is removed only after that confirmation.
+  Single-active operation is guaranteed only for **cooperating** verifiers. An
+  external same-uid actor that removes the lock and inserts two successors can
+  displace the first successor into the release tombstone; the current code
+  preserves one recoverable replacement but does not claim to restore the first
+  successor in that two-actor case. Real isolation requires distinct uids,
+  permissions or an advisory lock and is an accepted Phase 1 residual.
+- **Replay and expiry.** Verification checks the Ed25519 signature over the
+  canonical unsigned payload, nonce/consumer-instance/replica binding, the
+  challenge's expected environment/cluster/vhost/queue/policy fingerprint,
+  challenge and attestation expiry, clock skew, `sequence > last accepted`, a
+  non-negative safe-integer `lastAcceptedSequence`, the configured and absolute
+  maximum challenge lifetime, the attestation issue time against challenge
+  expiry, key `keyId` and bounded document size. A malformed challenge returns
+  `INVALID_CHALLENGE`; a challenge longer than the configured lifetime returns
+  `INVALID_CHALLENGE`; the verifier loop skips and removes such a challenge with
+  a bounded `lifetime_exceeded` status. The standalone signer rejects an
+  already-expired challenge and a `success` result carrying a reason.
+  Timing overrides reject unknown keys and enforce the documented relationships
+  (watchdog and verification timeout within the interval, startup wait at least
+  the interval, attestation TTL within challenge lifetime and at least the
+  verification timeout plus clock skew, challenge lifetime at most 300 s). The
+  verifier re-reads the current time after the probe, re-checks challenge expiry
+  and skips/removes a challenge that expired during the probe; it never signs
+  with a time captured before the probe. After acceptance, an in-process tracker
+  derives a monotonic deadline from the signed `expiresAt`, bounded by the
+  configured TTL, so a wall-clock rollback cannot extend validity and a
+  near-expiry document does not receive a fresh full TTL.
+- **Consumer startup verification.** A consumer-side helper
+  (`policy-consumer-verification.ts`) accepts the store, challenge, public
+  keyring, consumer instance, last accepted sequence, required expiry tracker and
+  timeout. It filters by challenge and instance, verifies
+  signature/key/binding/expiry/sequence, accepts only `result === 'success'`
+  (signed failures keep polling), resets the supplied monotonic tracker at start
+  and advances it only on an accepted success, and returns the highest-sequence
+  valid attestation or a bounded timeout. Signed failures never seed freshness.
+  The caller owns post-startup freshness and must keep evaluating the tracker.
+  It needs no verifier-only state and is imported by the Phase 2 consumer
+  runtime (`policy-attestation-consumer-runtime.ts`) used by
+  `scripts/consumer.ts`.
+- **Phase 2 distinct-UID limitation.** The distinct-UID contract is enforced by
+  configured UID, mode and file-owner checks on the challenge/attestation
+  directories, keyring, private key and state/lock parents, plus the production
+  image `USER` directive. In distinct-UID mode it does not compare the process's
+  actual uid (`process.getuid()` is used only to populate the explicit same-UID
+  development mode), and cross-UID adversarial access is not exercised in unit
+  tests; the checks prove configuration and on-disk metadata, not a live OS
+  penetration test. Same-UID development mode is explicitly labelled and
+  refused when `NODE_ENV=production`.
+- **Bounded failure reasons and logs.** Failure reasons are a fixed enum
+  (`broker_unreachable`, `verification_timeout`, `verification_error`,
+  `binding_mismatch`, `policy_missing`, `policy_mismatch`,
+  `fingerprint_mismatch`). A bounded `PolicyProbeError` maps
+  `broker_unreachable`, `policy_missing`, `policy_mismatch` and
+  `fingerprint_mismatch` onto the corresponding signed failure; a timeout maps
+  to `verification_timeout`, an unexpected probe exception to
+  `verification_error`, and a challenge/config mismatch to `binding_mismatch`.
+  Every declared code is reachable and behaviourally tested. Audit/status events
+  contain identifiers, sequence, result/reason and duration only; they contain
+  no broker credentials, policy payloads, message bodies, personal data,
+  exception messages, stacks or tokens.
+- **Limitations.** A signature proves only that the verifier observed the
+  policy at that point in time. It does **not** protect against a fully
+  compromised consumer that holds direct RabbitMQ credentials, can change its
+  own local configuration or can lie between verifier observations. Attestation
+  is point-in-time evidence, not continuous enforcement, and it does not
+  replace broker-side authorization, network policy or the operator-only
+  policy-management boundary. The transport requires a local filesystem with
+  atomic create/rename semantics; NFS-style network filesystems are not
+  supported. No exactly-once, producer fault-isolation (R-02) or post-commit
+  durability (R-03) claim is added.
 
 ## 7. Secrets handling
 
@@ -220,6 +445,25 @@ access policy are **[OPEN]**.
   no fallback, generated into `.env` without printing it and never committed);
   it is distinct from the committed development-only synthetic fixtures below,
   and it is cursor signing (C-15), not the T5 identifier-HMAC scheme.
+- **Policy-management credential separation.** Delayed-retry policy management
+  uses a dedicated `audit-policy-manager` account with the `policymaker` tag
+  only (no administrator) and no vhost configure permission (`^$`). RabbitMQ's
+  `policymaker` tag grants vhost-wide policy management, so the configure regex
+  cannot narrow which policies the account may change; `^$` does prevent it
+  from creating, altering or deleting queues/exchanges and from managing users
+  or permissions. Its management URL, username and password exist only in
+  `.env.operator` (or an operator secret store) and are listed in
+  `RUNTIME_OPERATOR_ONLY_KEYS`; the API and consumer runtime strip them. The
+  ordinary producer/consumer AMQP accounts are tag-less and cannot use the
+  management API. The one-shot installer (`broker:policy:apply`) and the
+  read-only `broker:policy:verify` gate are operator processes. The Phase 2
+  `consumer:start:verified` wrapper starts the gated consumer; the B1 one-shot
+  `verify` gate remains in the code base but is not a consumer prerequisite, and
+  B1 tasks remain open. The explicit `consumer:state:init` bootstrap command
+  validates the consumer access contract and creates the acceptance state once.
+  The long-running consumer never receives a management credential. The policy
+  audit journal is append-only, mode `0600`, outside the repository, and
+  contains no password, authorization header, connection URL, token or cookie.
 - **Labelled non-secret development fixtures are distinct from production
   placeholders.** The checked-in development Keycloak realm `audit-dev`, the
   public browser client `audit-console`, the public API client
