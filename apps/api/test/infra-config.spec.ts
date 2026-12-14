@@ -468,7 +468,7 @@ describe.skipIf(!dockerComposeAvailable)('M5.0 Compose interpolation behaviour',
       'compose-config-test-grafana-password',
     );
 
-    for (const service of ['api', 'consumer', 'console'] as const) {
+    for (const service of ['api', 'consumer', 'verifier', 'console'] as const) {
       const environment = serviceEnvironment(services, service);
       expect(environment).not.toHaveProperty('GF_SECURITY_ADMIN_USER');
       expect(environment).not.toHaveProperty('GF_SECURITY_ADMIN_PASSWORD');
@@ -590,7 +590,17 @@ describe.skipIf(!dockerComposeAvailable)('M5.0 Compose interpolation behaviour',
     for (const environment of [api, consumer, consoleEnvironment]) {
       const leaked = Object.keys(environment).filter((key) => operatorKeys.has(key));
       expect(leaked).toEqual([]);
+      expect(environment).not.toHaveProperty('POLICY_ATTESTATION_PRIVATE_KEY_FILE');
+      expect(environment).not.toHaveProperty('POLICY_ATTESTATION_MANAGEMENT_USER');
+      expect(environment).not.toHaveProperty('POLICY_ATTESTATION_MANAGEMENT_PASSWORD');
+      expect(environment).not.toHaveProperty('POLICY_ATTESTATION_SEQUENCE_FILE');
+      expect(environment).not.toHaveProperty('POLICY_ATTESTATION_LOCK_FILE');
     }
+
+    const verifier = serviceEnvironment(serviceMap, 'verifier');
+    expect(verifier.POLICY_ATTESTATION_HEALTH_HOST).toBe('127.0.0.1');
+    expect(verifier.POLICY_ATTESTATION_HEALTH_PORT).toBe('3102');
+    expect(verifier.POLICY_ATTESTATION_MANAGEMENT_URL).toBe('http://rabbitmq:15672');
   });
 
   it('keeps the Keycloak hostname and browser-facing audit-console values exact (task 5.1)', () => {
@@ -659,10 +669,10 @@ describe.skipIf(!dockerComposeAvailable)('M5.0 Compose interpolation behaviour',
     expect(browserFacing.filter((value) => /localhost/i.test(value))).toEqual([]);
   });
 
-  it('mounts only targeted development sources for api, consumer and console', () => {
+  it('mounts only targeted development sources for api, consumer, verifier and console', () => {
     const services = resolvedComposeServices(join(tempDir, 'keycloak-placeholders.env'));
 
-    for (const service of ['api', 'consumer'] as const) {
+    for (const service of ['api', 'consumer', 'verifier'] as const) {
       expect(bindMountPairs(services, service)).toEqual(
         expectedBindMountPairs(API_SOURCE_MOUNTS),
       );
@@ -670,9 +680,6 @@ describe.skipIf(!dockerComposeAvailable)('M5.0 Compose interpolation behaviour',
         '/app/config',
         '/app/docs/schemas/event.v1.schema.json',
       ]);
-      // Exactly the expected binds: no extra whole-tree or dependency mount
-      // can be added silently.
-      expect(serviceMounts(services, service)).toHaveLength(API_SOURCE_MOUNTS.length);
       // The image-generated Prisma client must stay visible: neither the whole
       // `src` tree nor `src/generated` may be mounted over.
       expect(mountTargets(services, service, 'bind')).not.toContain('/app/apps/api/src');
@@ -684,13 +691,32 @@ describe.skipIf(!dockerComposeAvailable)('M5.0 Compose interpolation behaviour',
       );
     }
 
+    expect(serviceMounts(services, 'api')).toHaveLength(API_SOURCE_MOUNTS.length);
+
+    expect(serviceMounts(services, 'consumer')).toHaveLength(API_SOURCE_MOUNTS.length + 4);
+    expect(mountSources(services, 'consumer', 'volume')).toEqual([
+      'audit-policy-attestations',
+      'audit-policy-challenges',
+      'audit-policy-consumer',
+      'audit-policy-keys',
+    ]);
+    expect(mountSources(services, 'consumer', 'volume')).not.toContain('audit-policy-verifier');
+
+    expect(serviceMounts(services, 'verifier')).toHaveLength(API_SOURCE_MOUNTS.length + 4);
+    expect(mountSources(services, 'verifier', 'volume')).toEqual([
+      'audit-policy-attestations',
+      'audit-policy-challenges',
+      'audit-policy-keys',
+      'audit-policy-verifier',
+    ]);
+
     expect(bindMountPairs(services, 'console')).toEqual(
       expectedBindMountPairs(CONSOLE_SOURCE_MOUNTS),
     );
     expect(readOnlyMountTargets(services, 'console')).toEqual([]);
     expect(serviceMounts(services, 'console')).toHaveLength(CONSOLE_SOURCE_MOUNTS.length);
 
-    for (const service of ['api', 'consumer', 'console'] as const) {
+    for (const service of ['api', 'consumer', 'verifier', 'console'] as const) {
       expect(wholeTreeMountTargets(services, service)).toEqual([]);
     }
   });
@@ -731,6 +757,7 @@ describe.skipIf(!dockerComposeAvailable)('M5.0 Compose interpolation behaviour',
       postgres: ['5433'],
       prometheus: ['9090'],
       rabbitmq: ['15672', '5672'],
+      verifier: [],
     };
     for (const [service, expected] of Object.entries(expectedPublishedPorts)) {
       expect(publishedHostPorts(services, service)).toEqual([...expected].sort());

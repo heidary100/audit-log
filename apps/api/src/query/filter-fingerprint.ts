@@ -31,9 +31,14 @@ const FILTER_FIELDS = [
  * Canonical normalized filter + ordering representation. Absent filters are
  * omitted (not empty strings), so equivalent requests fingerprint identically.
  * `limit` and `cursor` are deliberately excluded: following a cursor with a
- * different page size must not invalidate it.
+ * different page size must not invalidate it. When `allowedProducerIds` is
+ * supplied (`AUDIT_READ_SCOPE=scoped`), it is bound into the fingerprint so a
+ * cursor cannot be replayed across different authorization scopes.
  */
-export function normalizedQueryFilters(query: ListEventsQuery): JsonObject {
+export function normalizedQueryFilters(
+  query: ListEventsQuery,
+  allowedProducerIds?: readonly string[],
+): JsonObject {
   const result = createJsonObject();
   result['order'] = query.order;
   for (const field of FILTER_FIELDS) {
@@ -42,19 +47,29 @@ export function normalizedQueryFilters(query: ListEventsQuery): JsonObject {
       result[field] = value;
     }
   }
+  if (allowedProducerIds !== undefined) {
+    result['scopeProducers'] = [...allowedProducerIds].sort();
+  }
   return result;
 }
 
-export function canonicalFilterRepresentation(query: ListEventsQuery): string {
-  return canonicalizeJson(normalizedQueryFilters(query) as JsonValue);
+export function canonicalFilterRepresentation(
+  query: ListEventsQuery,
+  allowedProducerIds?: readonly string[],
+): string {
+  return canonicalizeJson(normalizedQueryFilters(query, allowedProducerIds) as JsonValue);
 }
 
 /** HMAC-SHA256 keyed fingerprint over the normalized filters and ordering. */
-export function fingerprintFilters(key: Buffer, query: ListEventsQuery): string {
+export function fingerprintFilters(
+  key: Buffer,
+  query: ListEventsQuery,
+  allowedProducerIds?: readonly string[],
+): string {
   return createHmac('sha256', key)
     .update(CURSOR_FILTER_DOMAIN)
     .update('\u0000')
-    .update(canonicalFilterRepresentation(query))
+    .update(canonicalFilterRepresentation(query, allowedProducerIds))
     .digest('base64url');
 }
 

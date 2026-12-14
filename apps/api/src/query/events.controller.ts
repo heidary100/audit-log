@@ -1,4 +1,5 @@
-import { Query, Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, Query, Req } from '@nestjs/common';
+import type { AuthenticatedRequest } from '../auth/principal-request.js';
 import { EventQueryService, type EventPage } from './event-query.service.js';
 import type { StoredEventEnvelope } from './event-query-repository.js';
 import {
@@ -12,12 +13,15 @@ export class EventsController {
   constructor(private readonly events: EventQueryService) {}
 
   @Get()
-  list(@Query() raw: RawQuery): Promise<EventPage> {
-    return this.events.list(parseListEventsQuery(raw));
+  list(@Query() raw: RawQuery, @Req() request?: AuthenticatedRequest): Promise<EventPage> {
+    return this.events.list(parseListEventsQuery(raw), request?.auditReadScope);
   }
 
   @Get(':eventId')
-  detail(@Param('eventId') rawEventId: string): Promise<StoredEventEnvelope> {
-    return this.events.get(parseEventIdPath(rawEventId));
+  detail(
+    @Param('eventId') rawEventId: string,
+    @Req() request?: AuthenticatedRequest,
+  ): Promise<StoredEventEnvelope> {
+    return this.events.get(parseEventIdPath(rawEventId), request?.auditReadScope);
   }
 }

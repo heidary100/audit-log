@@ -1,9 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AppEnv } from '../config/env.validation.js';
+import { loadAuditReadPolicy, type AuditReadPolicy } from './audit-read-policy.js';
 import { OidcJwksClient, type JwksClientOptions } from './jwks-client.js';
 import { OidcTokenVerifier, type TokenVerifierConfig } from './token-verifier.js';
-import { OIDC_JWKS_CLIENT, OIDC_TOKEN_VERIFIER } from './tokens.js';
+import {
+  AUDIT_READ_POLICY,
+  OIDC_JWKS_CLIENT,
+  OIDC_TOKEN_VERIFIER,
+} from './tokens.js';
 
 export interface InternalComposeJwksGates {
   readonly NODE_ENV: AppEnv['NODE_ENV'];
@@ -77,6 +82,20 @@ export function buildTokenVerifier(
   return new OidcTokenVerifier(tokenConfig, keys);
 }
 
+/** Build the scoped audit-read policy when `AUDIT_READ_SCOPE=scoped`. */
+export function buildAuditReadPolicy(
+  config: ConfigService<AppEnv, true>,
+): AuditReadPolicy | undefined {
+  if (config.get('AUDIT_READ_SCOPE', { infer: true }) !== 'scoped') {
+    return undefined;
+  }
+  const policyFile = config.get('AUDIT_READ_POLICY_FILE', { infer: true });
+  if (policyFile === undefined || policyFile === '') {
+    throw new Error('AUDIT_READ_POLICY_FILE is required when AUDIT_READ_SCOPE=scoped');
+  }
+  return loadAuditReadPolicy(policyFile);
+}
+
 /**
  * Keycloak OIDC verification provider. The verifier is exposed behind a
  * small interface so tests can inject a local JWKS fixture or a fake without
@@ -94,7 +113,12 @@ export function buildTokenVerifier(
       inject: [ConfigService, OIDC_JWKS_CLIENT],
       useFactory: buildTokenVerifier,
     },
+    {
+      provide: AUDIT_READ_POLICY,
+      inject: [ConfigService],
+      useFactory: buildAuditReadPolicy,
+    },
   ],
-  exports: [OIDC_TOKEN_VERIFIER],
+  exports: [OIDC_TOKEN_VERIFIER, AUDIT_READ_POLICY],
 })
 export class AuthModule {}

@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { notFound } from '../http/problem-details.js';
+import type { AuditReadScopeGrant } from '../auth/principal-request.js';
+import { forbidden, notFound } from '../http/problem-details.js';
 import { rethrowQueryDatabaseError } from './database-errors.js';
 import { deriveBatchResult } from './batch-derivation.js';
 import { loadBatchAggregate } from './batch-repository.js';
@@ -9,6 +10,7 @@ import type { QueryDatabase } from './sql-database.js';
 
 export interface BatchQueryConfig {
   readonly staleAfterSeconds: number;
+  readonly requireExplicitScope?: boolean;
 }
 
 @Injectable()
@@ -18,7 +20,18 @@ export class BatchQueryService {
     @Inject('BATCH_QUERY_CONFIG') private readonly config: BatchQueryConfig,
   ) {}
 
-  async get(producerId: string, batchId: string): Promise<BatchResult> {
+  async get(
+    producerId: string,
+    batchId: string,
+    scope?: AuditReadScopeGrant,
+  ): Promise<BatchResult> {
+    if (scope === undefined && this.config.requireExplicitScope) {
+      throw forbidden();
+    }
+    if (scope?.mode === 'scoped' && !scope.allowedProducerIds.includes(producerId)) {
+      throw forbidden();
+    }
+
     try {
       const aggregate = await loadBatchAggregate(
         this.db,

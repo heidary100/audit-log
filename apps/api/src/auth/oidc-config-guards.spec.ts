@@ -26,13 +26,18 @@ function productionEnv(overrides: Partial<AppEnv> = {}): AppEnv {
   return {
     ...baseEnv(),
     NODE_ENV: 'production',
+    DEPLOYMENT_ENVIRONMENT: 'production',
     KEYCLOAK_ISSUER_URL: 'https://sso.ops.internal/realms/operations',
     KEYCLOAK_CLIENT_ID: 'audit-ops-client',
     KEYCLOAK_AUDIENCE: 'audit-ops-client',
     KEYCLOAK_AUDIT_READ_ROLE: 'ops.audit',
     KEYCLOAK_JWKS_URI: 'https://sso.ops.internal/jwks',
     DATABASE_URL: 'postgresql://audit_app:p@db.ops.internal:5432/audit_logs',
-    AMQP_CONSUMER_URL: 'amqps://audit-consumer-dev:p@broker.ops.internal:5671',
+    AMQP_CONSUMER_USER: 'audit-consumer-prod',
+    AMQP_CONSUMER_URL: 'amqps://audit-consumer-prod:p@broker.ops.internal:5671',
+    AUDIT_READ_SCOPE: 'scoped',
+    AUDIT_READ_POLICY_FILE: '/etc/audit/read-policy.json',
+    PRODUCER_REGISTRY_FILE: '/etc/audit/producer-registry.json',
     ...overrides,
   };
 }
@@ -74,16 +79,35 @@ describe('assertM3ProductionGuards', () => {
     );
   });
 
-  it('always fails closed while O1 is open', () => {
-    expect(() => assertM3ProductionGuards(productionEnv())).toThrow(
-      /production audit read authorization is not implemented \(O1 is open\)/,
-    );
-  });
-
-  it('fails closed with no explicit JWKS configured', () => {
+  it('allows valid scoped production config and refuses global, unset, or placeholder read policy', () => {
+    expect(() => assertM3ProductionGuards(productionEnv())).not.toThrow();
     expect(() =>
       assertM3ProductionGuards(productionEnv({ KEYCLOAK_JWKS_URI: undefined })),
-    ).toThrow(/production audit read authorization is not implemented \(O1 is open\)/);
+    ).not.toThrow();
+    expect(() =>
+      assertM3ProductionGuards(productionEnv({ AUDIT_READ_SCOPE: 'global' })),
+    ).toThrow(/requires AUDIT_READ_SCOPE=scoped/);
+    expect(() =>
+      assertM3ProductionGuards(productionEnv({ AUDIT_READ_SCOPE: undefined })),
+    ).toThrow(/requires AUDIT_READ_SCOPE=scoped/);
+    expect(() =>
+      assertM3ProductionGuards(productionEnv({ AUDIT_READ_POLICY_FILE: undefined })),
+    ).toThrow(/AUDIT_READ_POLICY_FILE must be a non-placeholder path/);
+    expect(() =>
+      assertM3ProductionGuards(
+        productionEnv({ AUDIT_READ_POLICY_FILE: 'config/audit-read-policy.example.json' }),
+      ),
+    ).toThrow(/AUDIT_READ_POLICY_FILE must be a non-placeholder path/);
+    expect(() =>
+      assertM3ProductionGuards(
+        productionEnv({ PRODUCER_REGISTRY_FILE: 'config/producer-registry.staging.example.json' }),
+      ),
+    ).toThrow(/PRODUCER_REGISTRY_FILE must be a non-placeholder path/);
+    expect(() =>
+      assertM3ProductionGuards(
+        productionEnv({ PRODUCER_REGISTRY_FILE: '/etc/audit/local-dev-registry.json' }),
+      ),
+    ).toThrow(/PRODUCER_REGISTRY_FILE must be a non-placeholder path/);
   });
 
   it('treats a schemeless example.invalid value as a placeholder', () => {
@@ -92,10 +116,10 @@ describe('assertM3ProductionGuards', () => {
     ).toThrow(/development or placeholder value/);
   });
 
-  it('reaches the O1 refusal for a non-placeholder non-URL issuer', () => {
+  it('accepts a non-placeholder non-URL issuer only up to later validation', () => {
     expect(() =>
       assertM3ProductionGuards(productionEnv({ KEYCLOAK_ISSUER_URL: 'not-a-url' })),
-    ).toThrow(/production audit read authorization is not implemented \(O1 is open\)/);
+    ).not.toThrow();
   });
 });
 

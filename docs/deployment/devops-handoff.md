@@ -6,8 +6,10 @@ production deployment, image publication or owner acceptance is claimed.
 
 This document consolidates the runtime and console contracts. Detailed
 component notes remain in
-[phase2-runtime-handoff-2026-12-13.md](reviews/phase2-runtime-handoff-2026-12-13.md)
-and [console-production-handoff.md](console-production-handoff.md).
+[phase2-runtime-handoff-2026-12-13.md](../reviews/phase2-runtime-handoff-2026-12-13.md)
+and [console-production-handoff.md](../console-production-handoff.md).
+The root staging/production Compose contract is
+[`docker-compose.production.yml`](../../docker-compose.production.yml).
 
 ## Image contract
 
@@ -42,8 +44,9 @@ No real values belong in this repository. Use the runtime `.env`/`.env.operator`
 split or an external secret manager; never bake secrets into images.
 
 - **API/consumer/console public configuration:** broker/API URLs, queue/vhost,
-  OIDC public URL/realm/client, metrics bind, console `API_UPSTREAM` and
-  `KEYCLOAK_ORIGIN`.
+  `DEPLOYMENT_ENVIRONMENT` (`staging` or `production`), `AMQP_CONSUMER_USER`,
+  `AUDIT_READ_SCOPE=scoped`, `AUDIT_READ_POLICY_FILE`, OIDC public URL/realm/client,
+  metrics bind, console `API_UPSTREAM` and `KEYCLOAK_ORIGIN`.
 - **Verifier-only secrets:** Ed25519 private key, read-only RabbitMQ management
   credential, sequence/lock paths.
 - **Consumer-only state:** public keyring path, challenge/attestation paths,
@@ -70,7 +73,7 @@ substitute for the owner decision.
 | `/var/lib/audit/verifier` | verifier `10003:10000` | `0700` | durable sequence + exclusive lock |
 | `/var/lib/audit/keys` | root:root | `0755` | operator-mounted public keyring |
 | `/var/lib/audit/verifier/private.pem` | verifier `10003:10000` | `0400`/`0600` | Ed25519 private key (verifier-only parent) |
-| `/var/lib/audit/keys/keyring.json` | root/verifier | `0644`/`0640` | public keyring; consumer-readable, never consumer-writable |
+| `/var/lib/audit/keys/keyring.json` | root or consumer (`0` or `10002`) | `0644`/`0640` | public keyring; consumer-readable, never consumer-writable |
 
 An operator-provisioned mount must preserve these owners/modes. Startup fails
 closed on any mismatch. Distinct UIDs are mandatory in production; same-uid mode
@@ -135,11 +138,12 @@ exercised in unit tests.
   initialized acceptance state and database. It runs the single authoritative
   attestation gate before any AMQP consumption; readiness requires gate success
   + initialization + database. No bypass exists.
-- **Current development Compose entrypoint.** Until a separate approved DevOps
-  change provisions the Phase 2 verifier, keyring, fingerprint, control paths
-  and consumer acceptance state, the existing development Compose consumer
-  entrypoint will fail closed and restart-loop by design. This is not a defect
-  in the gate; `infra/docker-compose.yml` is intentionally unchanged.
+- **Local development Compose (`infra/docker-compose.yml`).** As of AUDIT-REF v0.1,
+  `infra/docker-compose.yml` wires the `verifier` workload and separated
+  attestation volumes for local development testing (`consumer` `depends_on`
+  `verifier: service_healthy`). Both verifier and consumer still require
+  operator-initialized keys, fingerprint, sequence, and acceptance state before
+  consuming messages; no gate bypass exists.
 - **Console** starts the static server; `/health/*` proxies to the API. The
   console has no database/broker credential.
 - Restart: consumer re-gates with a fresh challenge; verifier retains its

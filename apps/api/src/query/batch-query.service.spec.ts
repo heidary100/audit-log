@@ -120,4 +120,30 @@ describe('BatchQueryService', () => {
       ),
     ).rejects.toThrow('unexpected');
   });
+
+  it('rejects cross-product batch lookups with 403 when scoped', async () => {
+    let queried = false;
+    const db: QueryDatabase = {
+      async query() {
+        queried = true;
+        return [];
+      },
+    };
+    const service = new BatchQueryService(db, { staleAfterSeconds: 3600 });
+    await expect(
+      service.get('pilot-b', UUID, { mode: 'scoped', allowedProducerIds: ['pilot-a'] }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(queried).toBe(false);
+
+    const allowed = new BatchQueryService(database(items), { staleAfterSeconds: 3600 });
+    await expect(
+      allowed.get('pilot-a', UUID, { mode: 'scoped', allowedProducerIds: ['pilot-a'] }),
+    ).resolves.toMatchObject({ status: 'COMPLETE' });
+
+    const failClosed = new BatchQueryService(db, {
+      staleAfterSeconds: 3600,
+      requireExplicitScope: true,
+    });
+    await expect(failClosed.get('pilot-a', UUID)).rejects.toMatchObject({ status: 403 });
+  });
 });

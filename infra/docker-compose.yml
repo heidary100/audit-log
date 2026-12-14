@@ -200,6 +200,74 @@ services:
     networks:
       - audit-net
 
+  verifier:
+    image: audit-api-dev:ffdd73c7f9b2
+    container_name: audit-verifier
+    command: ["pnpm", "-C", "apps/api", "verifier:start"]
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      DATABASE_URL: ${COMPOSE_DATABASE_URL:?COMPOSE_DATABASE_URL is required}
+      AMQP_CONSUMER_URL: ${COMPOSE_AMQP_CONSUMER_URL:?COMPOSE_AMQP_CONSUMER_URL is required}
+      KEYCLOAK_ISSUER_URL: http://127.0.0.1:8180/realms/audit-dev
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/audit-dev/protocol/openid-connect/certs
+      POLICY_ATTESTATION_PRIVATE_KEY_FILE: /var/lib/audit/verifier/private.pem
+      POLICY_ATTESTATION_SEQUENCE_FILE: /var/lib/audit/verifier/sequence.json
+      POLICY_ATTESTATION_LOCK_FILE: /var/lib/audit/verifier/verifier.lock
+      POLICY_ATTESTATION_AUDIT_FILE: /tmp/audit-policy-verifier.jsonl
+      POLICY_ATTESTATION_MANAGEMENT_URL: http://rabbitmq:15672
+      POLICY_ATTESTATION_MANAGEMENT_USER: ${POLICY_ATTESTATION_MANAGEMENT_USER:-audit-policy-verifier}
+      POLICY_ATTESTATION_MANAGEMENT_PASSWORD: ${POLICY_ATTESTATION_MANAGEMENT_PASSWORD:-change_me_policy_verifier}
+      POLICY_ATTESTATION_KEY_ID: ${POLICY_ATTESTATION_KEY_ID:-dev-verifier-1}
+      POLICY_ATTESTATION_HEALTH_HOST: "127.0.0.1"
+      POLICY_ATTESTATION_HEALTH_PORT: "3102"
+      POLICY_ATTESTATION_CHALLENGE_DIR: /var/lib/audit/challenges
+      POLICY_ATTESTATION_ATTESTATION_DIR: /var/lib/audit/attestations
+      POLICY_ATTESTATION_KEYRING_FILE: /var/lib/audit/keys/keyring.json
+    volumes:
+      - ../apps/api/src/amqp:/app/apps/api/src/amqp
+      - ../apps/api/src/auth:/app/apps/api/src/auth
+      - ../apps/api/src/broker:/app/apps/api/src/broker
+      - ../apps/api/src/canonicalization:/app/apps/api/src/canonicalization
+      - ../apps/api/src/common:/app/apps/api/src/common
+      - ../apps/api/src/config:/app/apps/api/src/config
+      - ../apps/api/src/health:/app/apps/api/src/health
+      - ../apps/api/src/http:/app/apps/api/src/http
+      - ../apps/api/src/ingestion:/app/apps/api/src/ingestion
+      - ../apps/api/src/keycloak-admin:/app/apps/api/src/keycloak-admin
+      - ../apps/api/src/metrics:/app/apps/api/src/metrics
+      - ../apps/api/src/observability:/app/apps/api/src/observability
+      - ../apps/api/src/persistence:/app/apps/api/src/persistence
+      - ../apps/api/src/prisma:/app/apps/api/src/prisma
+      - ../apps/api/src/producer:/app/apps/api/src/producer
+      - ../apps/api/src/query:/app/apps/api/src/query
+      - ../apps/api/src/redaction:/app/apps/api/src/redaction
+      - ../apps/api/src/rejection:/app/apps/api/src/rejection
+      - ../apps/api/src/time:/app/apps/api/src/time
+      - ../apps/api/src/validation:/app/apps/api/src/validation
+      - ../apps/api/src/app.module.ts:/app/apps/api/src/app.module.ts
+      - ../apps/api/src/main.ts:/app/apps/api/src/main.ts
+      - ../apps/api/scripts:/app/apps/api/scripts
+      - ../config:/app/config:ro
+      - ../docs/schemas/event.v1.schema.json:/app/docs/schemas/event.v1.schema.json:ro
+      - audit-policy-challenges:/var/lib/audit/challenges
+      - audit-policy-attestations:/var/lib/audit/attestations
+      - audit-policy-verifier:/var/lib/audit/verifier
+      - audit-policy-keys:/var/lib/audit/keys:ro
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3102/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - audit-net
+
   consumer:
     image: audit-api-dev:ffdd73c7f9b2
     container_name: audit-consumer
@@ -225,19 +293,54 @@ services:
       # Same exact internal endpoint; the consumer startup assertion rejects a
       # missing or non-exact JWKS for this endpoint profile.
       KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/audit-dev/protocol/openid-connect/certs
+      POLICY_ATTESTATION_CHALLENGE_DIR: /var/lib/audit/challenges
+      POLICY_ATTESTATION_ATTESTATION_DIR: /var/lib/audit/attestations
+      POLICY_ATTESTATION_KEYRING_FILE: /var/lib/audit/keys/keyring.json
+      POLICY_ATTESTATION_CONSUMER_STATE_FILE: /var/lib/audit/consumer/accepted.json
     ports:
       - "127.0.0.1:3101:3101"
     # Task 7.1/design §3: the consumer shares the API image, so it uses the
     # same shared granular mounts. `apps/api/src/generated` stays image-provided
     # (never mounted) and no whole-tree/node_modules mount is added.
-    volumes: *api-source-mounts
+    volumes:
+      - ../apps/api/src/amqp:/app/apps/api/src/amqp
+      - ../apps/api/src/auth:/app/apps/api/src/auth
+      - ../apps/api/src/broker:/app/apps/api/src/broker
+      - ../apps/api/src/canonicalization:/app/apps/api/src/canonicalization
+      - ../apps/api/src/common:/app/apps/api/src/common
+      - ../apps/api/src/config:/app/apps/api/src/config
+      - ../apps/api/src/health:/app/apps/api/src/health
+      - ../apps/api/src/http:/app/apps/api/src/http
+      - ../apps/api/src/ingestion:/app/apps/api/src/ingestion
+      - ../apps/api/src/keycloak-admin:/app/apps/api/src/keycloak-admin
+      - ../apps/api/src/metrics:/app/apps/api/src/metrics
+      - ../apps/api/src/observability:/app/apps/api/src/observability
+      - ../apps/api/src/persistence:/app/apps/api/src/persistence
+      - ../apps/api/src/prisma:/app/apps/api/src/prisma
+      - ../apps/api/src/producer:/app/apps/api/src/producer
+      - ../apps/api/src/query:/app/apps/api/src/query
+      - ../apps/api/src/redaction:/app/apps/api/src/redaction
+      - ../apps/api/src/rejection:/app/apps/api/src/rejection
+      - ../apps/api/src/time:/app/apps/api/src/time
+      - ../apps/api/src/validation:/app/apps/api/src/validation
+      - ../apps/api/src/app.module.ts:/app/apps/api/src/app.module.ts
+      - ../apps/api/src/main.ts:/app/apps/api/src/main.ts
+      - ../apps/api/scripts:/app/apps/api/scripts
+      - ../config:/app/config:ro
+      - ../docs/schemas/event.v1.schema.json:/app/docs/schemas/event.v1.schema.json:ro
+      - audit-policy-challenges:/var/lib/audit/challenges
+      - audit-policy-attestations:/var/lib/audit/attestations:ro
+      - audit-policy-consumer:/var/lib/audit/consumer
+      - audit-policy-keys:/var/lib/audit/keys:ro
     depends_on:
       postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      verifier:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3101/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3101/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -351,6 +454,11 @@ volumes:
     name: audit-infra_prometheus-data
   grafana-data:
     name: audit-infra_grafana-data
+  audit-policy-challenges:
+  audit-policy-attestations:
+  audit-policy-verifier:
+  audit-policy-consumer:
+  audit-policy-keys:
 
 networks:
   audit-net:

@@ -29,15 +29,18 @@ export function buildCursorCodec(config: ConfigService<AppEnv, true>): CursorCod
 
 export function buildEventQueryConfig(config: ConfigService<AppEnv, true>): {
   visibilityLagSeconds: number;
+  requireExplicitScope: boolean;
 } {
   return {
     visibilityLagSeconds: config.get('INGEST_VISIBILITY_LAG_SECONDS', { infer: true }),
+    requireExplicitScope: config.get('AUDIT_READ_SCOPE', { infer: true }) === 'scoped',
   };
 }
 
 export function buildBatchQueryConfig(config: ConfigService<AppEnv, true>): BatchQueryConfig {
   return {
     staleAfterSeconds: config.get('BATCH_STALE_AFTER_SECONDS', { infer: true }),
+    requireExplicitScope: config.get('AUDIT_READ_SCOPE', { infer: true }) === 'scoped',
   };
 }
 

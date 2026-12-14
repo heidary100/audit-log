@@ -2,7 +2,8 @@
 
 **Status:** Additive implementation contract for the DevOps handoff. The
 image is build-verified locally; nothing here authorizes a production or
-staging deployment. `infra/docker-compose.yml` is DevOps-owned and unchanged.
+staging deployment. Production deployment wiring lives in
+[docker-compose.production.yml](../docker-compose.production.yml).
 
 ## Image
 

@@ -232,4 +232,16 @@ describe('CursorCodec rejection', () => {
   it('rejects a non-canonical base64url body', () => {
     expect(() => codec(new FakeClock()).verify('abc$%2e.def', query())).toThrow(/cursor/);
   });
+
+  it('rejects a cursor issued under a different allowedProducerIds scope', () => {
+    const clock = new FakeClock();
+    const cursor = codec(clock);
+    const issued = cursor.issue(query(), TS, UUID, ['pilot-a']);
+    expect(cursor.verify(issued, query(), ['pilot-a'])).toEqual({
+      eventId: UUID,
+      sortTimestamp: TS,
+    });
+    expect(() => cursor.verify(issued, query(), ['pilot-b'])).toThrow(/cursor/);
+    expect(() => cursor.verify(issued, query())).toThrow(/cursor/);
+  });
 });

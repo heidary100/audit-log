@@ -72,7 +72,6 @@ describe('createProducerRegistry', () => {
 
   it.each([
     ['missing', undefined],
-    ['false', false],
     ['a string', 'true'],
   ])('rejects a registry whose developmentOnly marker is %s', (_label, value) => {
     const registry = validRegistry();
@@ -82,7 +81,7 @@ describe('createProducerRegistry', () => {
       registry['developmentOnly'] = value;
     }
     expect(() => createProducerRegistry(registry, 'development')).toThrow(
-      /must be marked developmentOnly: true; production producer identity \(T1\) is not implemented/,
+      /Producer registry developmentOnly must be a boolean/,
     );
   });
 
@@ -250,9 +249,52 @@ describe('createProducerRegistry', () => {
     );
   });
 
-  it('rejects a development registry when NODE_ENV=production', () => {
+  it('rejects a development registry, dev brokerUserId, or development source when NODE_ENV=production', () => {
     expect(() => createProducerRegistry(validRegistry(), 'production')).toThrow(
-      /NODE_ENV=production cannot use the development-only producer registry/,
+      /NODE_ENV=production cannot use a developmentOnly: true producer registry/,
+    );
+
+    expect(() =>
+      createProducerRegistry(
+        {
+          developmentOnly: false,
+          producers: [
+            {
+              brokerUserId: 'audit-producer-dev',
+              producerId: 'pilot-product-staging',
+              allowedSources: [{ product: 'pilot-product', environment: 'staging' }],
+            },
+          ],
+        },
+        'production',
+      ),
+    ).toThrow(/cannot use development\/placeholder brokerUserId in production/);
+
+    expect(() =>
+      createProducerRegistry(
+        {
+          developmentOnly: false,
+          producers: [
+            {
+              brokerUserId: 'audit-pilot-staging',
+              producerId: 'pilot-product-staging',
+              allowedSources: [{ product: 'pilot-product', environment: 'development' }],
+            },
+          ],
+        },
+        'production',
+      ),
+    ).toThrow(/cannot authorize development source environments in production/);
+  });
+
+  it('accepts a non-development registry in NODE_ENV=production', () => {
+    const registry = loadProducerRegistry(
+      'config/producer-registry.staging.example.json',
+      'production',
+    );
+    expect(registry.developmentOnly).toBe(false);
+    expect(registry.resolve('audit-pilot-product-staging')?.producerId).toBe(
+      'pilot-product-staging',
     );
   });
 });

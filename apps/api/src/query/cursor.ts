@@ -150,13 +150,18 @@ export class CursorCodec {
     this.clock = options.clock ?? new SystemClock();
   }
 
-  issue(query: ListEventsQuery, sortTimestamp: string, eventId: string): string {
+  issue(
+    query: ListEventsQuery,
+    sortTimestamp: string,
+    eventId: string,
+    allowedProducerIds?: readonly string[],
+  ): string {
     const issued = Math.floor(this.clock.now() / 1_000);
     const payload: CursorPayload = {
       v: CURSOR_VERSION,
       k: this.keys.active.id,
       o: query.order,
-      f: fingerprintFilters(this.keys.active.key, query),
+      f: fingerprintFilters(this.keys.active.key, query, allowedProducerIds),
       t: sortTimestamp,
       e: eventId,
       i: issued,
@@ -171,7 +176,11 @@ export class CursorCodec {
     return cursor;
   }
 
-  verify(cursor: string, query: ListEventsQuery): VerifiedCursor {
+  verify(
+    cursor: string,
+    query: ListEventsQuery,
+    allowedProducerIds?: readonly string[],
+  ): VerifiedCursor {
     if (cursor.length === 0 || cursor.length > QUERY_CURSOR_MAX_LENGTH) {
       invalidCursor();
     }
@@ -196,7 +205,12 @@ export class CursorCodec {
     if (payload.o !== query.order) {
       invalidCursor();
     }
-    if (!fingerprintsEqual(payload.f, fingerprintFilters(key.key, query))) {
+    if (
+      !fingerprintsEqual(
+        payload.f,
+        fingerprintFilters(key.key, query, allowedProducerIds),
+      )
+    ) {
       invalidCursor();
     }
 

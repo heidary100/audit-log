@@ -1,0 +1,227 @@
+# =============================================================================
+# Admin Audit Logging Service — Production/Staging Compose Contract (AUDIT-REF)
+# =============================================================================
+# Four independent non-root workloads on the DevOps-owned external
+# `audit_network`, plus a one-shot migration profile:
+#   - centeralize-admin-logs-migrate   (one-shot pre-deploy profile `migrate`)
+#   - centeralize-admin-logs-api       (UID 10001:10000, port 3100, public via Nginx)
+#   - centeralize-admin-logs-verifier  (UID 10003:10000, internal loopback 3102 only)
+#   - centeralize-admin-logs-consumer  (UID 10002:10000, internal metrics 3101 only)
+#   - centeralize-admin-logs-console   (UID 10004:10000, port 8080, public via Nginx)
+#
+# Prerequisites (see docs/deployment/database-migrations.md and
+# docs/deployment/devops-handoff.md):
+#   1. Dedicated PostgreSQL 17+ and RabbitMQ 4.4.1 (quorum) on audit_network.
+#   2. Non-secret config files & operator-mounted secrets with distinct UIDs:
+#      - AUDIT_READ_POLICY_HOST_PATH -> /etc/audit/read-policy.json (0644)
+#      - PRODUCER_REGISTRY_HOST_PATH -> /etc/audit/producer-registry.json (0644)
+#      - AUDIT_PUBLIC_KEYRING_HOST_PATH -> /var/lib/audit/keys/keyring.json (0644)
+#      - AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH -> /var/lib/audit/verifier/private.pem (0400, UID 10003)
+#   3. One-shot DB migration before starting app workloads:
+#      docker compose -f docker-compose.production.yml --profile migrate run --rm centeralize-admin-logs-migrate
+# =============================================================================
+
+services:
+  centeralize-admin-logs-migrate:
+    image: ${API_IMAGE:?API_IMAGE is required}
+    container_name: centeralize-admin-logs-migrate
+    profiles:
+      - migrate
+    command: ["pnpm", "-C", "apps/api", "db:migrate"]
+    env_file:
+      - path: ${AUDIT_MIGRATE_ENV_FILE:-./migrate.env}
+        required: false
+    environment:
+      NODE_ENV: "production"
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+    networks:
+      - audit_network
+
+  centeralize-admin-logs-api:
+    image: ${API_IMAGE:?API_IMAGE is required}
+    container_name: centeralize-admin-logs-api
+    env_file:
+      - path: ${AUDIT_API_ENV_FILE:-./api.env}
+        required: false
+    environment:
+      NODE_ENV: "production"
+      HOST: "0.0.0.0"
+      PORT: "3100"
+      AUDIT_READ_SCOPE: "scoped"
+      AUDIT_READ_POLICY_FILE: /etc/audit/read-policy.json
+      PRODUCER_REGISTRY_FILE: /etc/audit/producer-registry.json
+    volumes:
+      - ${AUDIT_READ_POLICY_HOST_PATH:?AUDIT_READ_POLICY_HOST_PATH is required}:/etc/audit/read-policy.json:ro
+      - ${PRODUCER_REGISTRY_HOST_PATH:?PRODUCER_REGISTRY_HOST_PATH is required}:/etc/audit/producer-registry.json:ro
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3100/health/ready').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+    networks:
+      - audit_network
+
+  centeralize-admin-logs-verifier:
+    image: ${VERIFIER_IMAGE:?VERIFIER_IMAGE is required}
+    container_name: centeralize-admin-logs-verifier
+    env_file:
+      - path: ${AUDIT_VERIFIER_ENV_FILE:-./verifier.env}
+        required: false
+    environment:
+      NODE_ENV: "production"
+      POLICY_ATTESTATION_HEALTH_HOST: "127.0.0.1"
+      POLICY_ATTESTATION_HEALTH_PORT: "3102"
+      POLICY_ATTESTATION_SAME_UID: "false"
+      POLICY_ATTESTATION_VERIFIER_UID: "10003"
+      POLICY_ATTESTATION_CONSUMER_UID: "10002"
+      POLICY_ATTESTATION_CHALLENGE_DIR: /var/lib/audit/challenges
+      POLICY_ATTESTATION_ATTESTATION_DIR: /var/lib/audit/attestations
+      POLICY_ATTESTATION_KEYRING_FILE: /var/lib/audit/keys/keyring.json
+      POLICY_ATTESTATION_PRIVATE_KEY_FILE: /var/lib/audit/verifier/private.pem
+      POLICY_ATTESTATION_SEQUENCE_FILE: /var/lib/audit/verifier/sequence.json
+      POLICY_ATTESTATION_LOCK_FILE: /var/lib/audit/verifier/verifier.lock
+    volumes:
+      - audit-policy-challenges:/var/lib/audit/challenges
+      - audit-policy-attestations:/var/lib/audit/attestations
+      - audit-policy-verifier:/var/lib/audit/verifier
+      - ${AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH:?AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH is required}:/var/lib/audit/verifier/private.pem:ro
+      - ${AUDIT_PUBLIC_KEYRING_HOST_PATH:?AUDIT_PUBLIC_KEYRING_HOST_PATH is required}:/var/lib/audit/keys/keyring.json:ro
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3102/health/ready').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 60s
+    networks:
+      - audit_network
+
+  centeralize-admin-logs-consumer:
+    image: ${CONSUMER_IMAGE:?CONSUMER_IMAGE is required}
+    container_name: centeralize-admin-logs-consumer
+    env_file:
+      - path: ${AUDIT_CONSUMER_ENV_FILE:-./consumer.env}
+        required: false
+    environment:
+      NODE_ENV: "production"
+      CONSUMER_METRICS_HOST: "0.0.0.0"
+      CONSUMER_METRICS_PORT: "3101"
+      PRODUCER_REGISTRY_FILE: /etc/audit/producer-registry.json
+      POLICY_ATTESTATION_SAME_UID: "false"
+      POLICY_ATTESTATION_VERIFIER_UID: "10003"
+      POLICY_ATTESTATION_CONSUMER_UID: "10002"
+      POLICY_ATTESTATION_CHALLENGE_DIR: /var/lib/audit/challenges
+      POLICY_ATTESTATION_ATTESTATION_DIR: /var/lib/audit/attestations
+      POLICY_ATTESTATION_KEYRING_FILE: /var/lib/audit/keys/keyring.json
+      POLICY_ATTESTATION_CONSUMER_STATE_FILE: /var/lib/audit/consumer/accepted.json
+    volumes:
+      - audit-policy-challenges:/var/lib/audit/challenges
+      - audit-policy-attestations:/var/lib/audit/attestations:ro
+      - audit-policy-consumer:/var/lib/audit/consumer
+      - ${AUDIT_PUBLIC_KEYRING_HOST_PATH:?AUDIT_PUBLIC_KEYRING_HOST_PATH is required}:/var/lib/audit/keys/keyring.json:ro
+      - ${PRODUCER_REGISTRY_HOST_PATH:?PRODUCER_REGISTRY_HOST_PATH is required}:/etc/audit/producer-registry.json:ro
+    depends_on:
+      centeralize-admin-logs-verifier:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3101/health/ready').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 90s
+    networks:
+      - audit_network
+
+  centeralize-admin-logs-console:
+    image: ${CONSOLE_IMAGE:?CONSOLE_IMAGE is required}
+    container_name: centeralize-admin-logs-console
+    env_file:
+      - path: ${AUDIT_CONSOLE_ENV_FILE:-./console.env}
+        required: false
+    environment:
+      NODE_ENV: "production"
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      API_UPSTREAM: http://centeralize-admin-logs-api:3100
+    depends_on:
+      centeralize-admin-logs-api:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/health/ready').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - audit_network
+
+volumes:
+  audit-policy-challenges:
+  audit-policy-attestations:
+  audit-policy-verifier:
+  audit-policy-consumer:
+
+networks:
+  audit_network:
+    external: true

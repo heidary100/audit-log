@@ -99,4 +99,14 @@ describe('fingerprintFilters', () => {
     const fingerprint = fingerprintFilters(KEY, query({ producerId: 'secret-producer' }));
     expect(fingerprint).not.toContain('secret-producer');
   });
+
+  it('binds allowedProducerIds canonically when scoped', () => {
+    const scopeA = fingerprintFilters(KEY, query(), ['pilot-b', 'pilot-a']);
+    const scopeAReordered = fingerprintFilters(KEY, query(), ['pilot-a', 'pilot-b']);
+    const scopeB = fingerprintFilters(KEY, query(), ['pilot-b']);
+    const unscoped = fingerprintFilters(KEY, query());
+    expect(scopeA).toBe(scopeAReordered);
+    expect(scopeA).not.toBe(scopeB);
+    expect(scopeA).not.toBe(unscoped);
+  });
 });

@@ -168,4 +168,50 @@ describe('EventQueryService', () => {
       new EventQueryService(unexpected, codec(), { visibilityLagSeconds: 30 }).list(query()),
     ).rejects.toThrow('unexpected');
   });
+
+  it('enforces scoped producerIds across list, cursor, and detail queries', async () => {
+    const db = database([row(UUID), row(SECOND_UUID)], [{ id: '42' }], [row(UUID)]);
+    const service = new EventQueryService(db, codec(), { visibilityLagSeconds: 30 });
+    const scoped = { mode: 'scoped', allowedProducerIds: ['pilot-a'] } as const;
+
+    await expect(
+      service.list(query({ producerId: 'pilot-b' }), scoped),
+    ).rejects.toMatchObject({ status: 403 });
+
+    const page = await service.list(query({ producerId: 'pilot-a', limit: 1 }), scoped);
+    expect(page.nextCursor).not.toBeNull();
+    expect(db.calls[0]?.text).toContain('"producerId" IN ($2)');
+
+    await expect(
+      service.list(query({ producerId: 'pilot-a', cursor: page.nextCursor as string }), {
+        mode: 'scoped',
+        allowedProducerIds: ['pilot-b'],
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+
+    const pageUnfiltered = await service.list(query({ limit: 1 }), scoped);
+    await expect(
+      service.list(query({ cursor: pageUnfiltered.nextCursor as string }), {
+        mode: 'scoped',
+        allowedProducerIds: ['pilot-b'],
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+
+    await expect(
+      service.list(query({ producerId: 'pilot-a', cursor: page.nextCursor as string }), scoped),
+    ).resolves.toBeDefined();
+
+    await service.get(UUID, scoped);
+    expect(db.calls.at(-1)?.text).toContain('"producerId" IN ($2)');
+
+    const failClosed = new EventQueryService(db, codec(), {
+      visibilityLagSeconds: 30,
+      requireExplicitScope: true,
+    });
+    await expect(failClosed.list(query())).rejects.toMatchObject({ status: 403 });
+    await expect(failClosed.get(UUID)).rejects.toMatchObject({ status: 403 });
+    await expect(
+      failClosed.list(query(), { mode: 'global' }),
+    ).resolves.toBeDefined();
+  });
 });

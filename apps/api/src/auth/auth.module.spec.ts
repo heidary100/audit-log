@@ -5,6 +5,7 @@ import { INTERNAL_COMPOSE_JWKS_URI } from '../config/development-endpoint-allowl
 import { OidcJwksClient } from './jwks-client.js';
 import { OidcTokenVerifier } from './token-verifier.js';
 import {
+  buildAuditReadPolicy,
   buildJwksClient,
   buildJwksClientOptions,
   buildTokenVerifier,
@@ -94,6 +95,25 @@ describe('auth module factories', () => {
   it('builds a token verifier over the key-set interface', () => {
     const keys = buildJwksClient(config(base));
     expect(buildTokenVerifier(config(base), keys)).toBeInstanceOf(OidcTokenVerifier);
+  });
+
+  it('loads the audit read policy only when AUDIT_READ_SCOPE is scoped', () => {
+    expect(buildAuditReadPolicy(config({ ...base, AUDIT_READ_SCOPE: 'global' }))).toBeUndefined();
+    expect(() =>
+      buildAuditReadPolicy(
+        config({ ...base, AUDIT_READ_SCOPE: 'scoped', AUDIT_READ_POLICY_FILE: undefined }),
+      ),
+    ).toThrow(/AUDIT_READ_POLICY_FILE is required/);
+    const policy = buildAuditReadPolicy(
+      config({
+        ...base,
+        AUDIT_READ_SCOPE: 'scoped',
+        AUDIT_READ_POLICY_FILE: 'config/audit-read-policy.example.json',
+      }),
+    );
+    expect(policy?.resolveAllowedProducers(['audit.pilot-product.read'])).toEqual([
+      'pilot-product-staging',
+    ]);
   });
 });
 

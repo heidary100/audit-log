@@ -82,6 +82,7 @@ describe('buildBrokerOperatorConfig', () => {
     expect(result.nodeEnv).toBe('test');
     expect(result.managementUrl).toBe('http://mgmt:15672');
     expect(result.config).toMatchObject({
+      deploymentEnvironment: 'development',
       vhost: 'audit',
       exchange: 'x',
       queue: 'q',
@@ -126,5 +127,65 @@ describe('buildBrokerOperatorConfig', () => {
     expect(() => buildBrokerOperatorConfig(env({ NODE_ENV: 'staging' }))).toThrow(
       /NODE_ENV must be/,
     );
+  });
+
+  it('supports staging/production deploymentEnvironment and refuses development defaults when NODE_ENV=production', () => {
+    const result = buildBrokerOperatorConfig(
+      env({
+        NODE_ENV: 'production',
+        DEPLOYMENT_ENVIRONMENT: 'staging',
+        AMQP_PRODUCER_USER: 'audit-producer-staging',
+        AMQP_CONSUMER_USER: 'audit-consumer-staging',
+        AMQP_PRODUCER_URL: 'amqp://audit-producer-staging:p@127.0.0.1:5672',
+        AMQP_CONSUMER_URL: 'amqp://audit-consumer-staging:p@127.0.0.1:5672',
+      }),
+    );
+    expect(result.config.deploymentEnvironment).toBe('staging');
+    expect(result.config.producerAccount.username).toBe('audit-producer-staging');
+    expect(result.config.consumerAccount.username).toBe('audit-consumer-staging');
+
+    expect(() => buildBrokerOperatorConfig(env({ NODE_ENV: 'production' }))).toThrow(
+      /DEPLOYMENT_ENVIRONMENT is required when NODE_ENV=production/,
+    );
+    expect(() =>
+      buildBrokerOperatorConfig(env({ NODE_ENV: 'production', DEPLOYMENT_ENVIRONMENT: 'development' })),
+    ).toThrow(/DEPLOYMENT_ENVIRONMENT=development is refused when NODE_ENV=production/);
+    expect(() =>
+      buildBrokerOperatorConfig(
+        env({ NODE_ENV: 'production', DEPLOYMENT_ENVIRONMENT: 'production' }),
+      ),
+    ).toThrow(/AMQP_PRODUCER_USER is required when NODE_ENV=production/);
+    expect(() =>
+      buildBrokerOperatorConfig(
+        env({
+          NODE_ENV: 'production',
+          DEPLOYMENT_ENVIRONMENT: 'production',
+          AMQP_PRODUCER_USER: 'audit-producer-dev',
+        }),
+      ),
+    ).toThrow(/development or placeholder AMQP_PRODUCER_USER is not permitted/);
+    expect(() =>
+      buildBrokerOperatorConfig(
+        env({
+          NODE_ENV: 'production',
+          DEPLOYMENT_ENVIRONMENT: 'production',
+          AMQP_PRODUCER_USER: 'audit-producer-prod',
+        }),
+      ),
+    ).toThrow(/AMQP_CONSUMER_USER is required when NODE_ENV=production/);
+    expect(() =>
+      buildBrokerOperatorConfig(
+        env({
+          NODE_ENV: 'production',
+          DEPLOYMENT_ENVIRONMENT: 'production',
+          AMQP_PRODUCER_USER: 'audit-producer-prod',
+          AMQP_CONSUMER_USER: 'audit-consumer-dev',
+        }),
+      ),
+    ).toThrow(/development or placeholder AMQP_CONSUMER_USER is not permitted/);
+
+    expect(() =>
+      buildBrokerOperatorConfig(env({ DEPLOYMENT_ENVIRONMENT: 'qa' })),
+    ).toThrow(/DEPLOYMENT_ENVIRONMENT must be one of/);
   });
 });

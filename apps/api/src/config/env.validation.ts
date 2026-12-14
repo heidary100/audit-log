@@ -54,9 +54,13 @@ export const ALLOWED_JWT_ALGORITHMS = [
 
 export type JwtAlgorithm = (typeof ALLOWED_JWT_ALGORITHMS)[number];
 
-export const AUDIT_READ_SCOPES = ['global'] as const;
+export const AUDIT_READ_SCOPES = ['global', 'scoped'] as const;
 
 export type AuditReadScope = (typeof AUDIT_READ_SCOPES)[number];
+
+export const DEPLOYMENT_ENVIRONMENTS = ['development', 'staging', 'production'] as const;
+
+export type DeploymentEnvironment = (typeof DEPLOYMENT_ENVIRONMENTS)[number];
 
 export const CURSOR_TTL_MAX_SECONDS = 86_400;
 
@@ -110,8 +114,10 @@ export interface AppEnv {
   PORT: number;
   HOST: BindHost;
   NODE_ENV: NodeEnv;
+  DEPLOYMENT_ENVIRONMENT: DeploymentEnvironment;
   DATABASE_URL: string;
 
+  AMQP_CONSUMER_USER: string;
   AMQP_CONSUMER_URL: string;
   AMQP_PREFETCH: number;
   AMQP_RECONNECT_INITIAL_MS: number;
@@ -161,6 +167,7 @@ export interface AppEnv {
   KEYCLOAK_ALLOWED_ALGORITHMS: JwtAlgorithm[];
 
   AUDIT_READ_SCOPE: AuditReadScope | undefined;
+  AUDIT_READ_POLICY_FILE: string | undefined;
   AUDIT_SYNTHETIC_DATA_ONLY: boolean;
 
   AUDIT_CURSOR_HMAC_KEY: string;
@@ -493,19 +500,36 @@ function assertBackoffRange(key: string, initial: number, maximum: number): void
   }
 }
 
+function isDevelopmentConsumerUser(username: string): boolean {
+  const lower = username.toLowerCase();
+  return (
+    username === RUNTIME_AMQP_CONSUMER_USER ||
+    lower.endsWith('-dev') ||
+    lower.includes('change_me') ||
+    lower.includes('local-dev') ||
+    lower.includes('example.invalid')
+  );
+}
+
 export function assertM2ProductionGuards(env: AppEnv): void {
   if (env.NODE_ENV !== 'production') {
     return;
   }
 
-  if (env.RABBITMQ_QUORUM_GROUP_SIZE < 3 || env.RABBITMQ_QUORUM_GROUP_SIZE % 2 === 0) {
+  if (env.DEPLOYMENT_ENVIRONMENT === 'staging') {
+    const validStagingGroup =
+      env.RABBITMQ_QUORUM_GROUP_SIZE === 1 ||
+      (env.RABBITMQ_QUORUM_GROUP_SIZE >= 3 && env.RABBITMQ_QUORUM_GROUP_SIZE % 2 === 1);
+    if (!validStagingGroup) {
+      throw new Error(
+        'Invalid environment: staging RABBITMQ_QUORUM_GROUP_SIZE must be 1 or an odd integer >= 3',
+      );
+    }
+  } else if (env.RABBITMQ_QUORUM_GROUP_SIZE < 3 || env.RABBITMQ_QUORUM_GROUP_SIZE % 2 === 0) {
     throw new Error(
       'Invalid environment: production RABBITMQ_QUORUM_GROUP_SIZE must be an odd integer >= 3',
     );
   }
-
-  // Queue bounds and rejection budgets have development defaults only;
-  // `defaultWhenDevelopment` makes them required when NODE_ENV=production.
 
   if (env.DB_BOOTSTRAP_CREATEDB) {
     throw new Error(
@@ -513,12 +537,11 @@ export function assertM2ProductionGuards(env: AppEnv): void {
     );
   }
 
-  // M2 has no production producer-identity/broker-account mechanism (T1).
-  // The runtime identity is always the development consumer account, so a
-  // production start always fails closed here rather than claiming T1.
-  throw new Error(
-    'Invalid environment: the development broker account audit-consumer-dev is not permitted when NODE_ENV=production; production producer identity (T1) is not implemented',
-  );
+  if (isDevelopmentConsumerUser(env.AMQP_CONSUMER_USER)) {
+    throw new Error(
+      'Invalid environment: development or placeholder AMQP_CONSUMER_USER is not permitted when NODE_ENV=production (T1)',
+    );
+  }
 }
 
 function defaultWhenDevelopment(
@@ -561,10 +584,19 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
     );
   }
 
+  const deploymentEnvironment = parseDeploymentEnvironment(config, nodeEnv);
+  const amqpConsumerUser = stringWithDevelopmentDefault(
+    config,
+    'AMQP_CONSUMER_USER',
+    nodeEnv,
+    RUNTIME_AMQP_CONSUMER_USER,
+  );
+
   const env: AppEnv = {
     PORT: port,
     HOST: parseBindHost(config, 'HOST', DEFAULT_BIND_HOST),
     NODE_ENV: nodeEnv,
+    DEPLOYMENT_ENVIRONMENT: deploymentEnvironment,
 
     DATABASE_URL: parseUrlWithIdentity(
       config,
@@ -573,10 +605,11 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
       ['postgresql:', 'postgres:'],
     ),
 
+    AMQP_CONSUMER_USER: amqpConsumerUser,
     AMQP_CONSUMER_URL: parseUrlWithIdentity(
       config,
       'AMQP_CONSUMER_URL',
-      RUNTIME_AMQP_CONSUMER_USER,
+      amqpConsumerUser,
       ['amqp:', 'amqps:'],
     ),
     AMQP_PREFETCH: parseInteger(config, 'AMQP_PREFETCH', { min: 1, defaultValue: 10 }),
@@ -753,6 +786,7 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
     ),
 
     AUDIT_READ_SCOPE: parseAuditReadScope(config),
+    AUDIT_READ_POLICY_FILE: optionalStringValue(config, 'AUDIT_READ_POLICY_FILE'),
     AUDIT_SYNTHETIC_DATA_ONLY: parseBoolean(config, 'AUDIT_SYNTHETIC_DATA_ONLY', false),
 
     AUDIT_CURSOR_HMAC_KEY: requireString(config, 'AUDIT_CURSOR_HMAC_KEY'),
@@ -815,6 +849,10 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
     lagSeconds: env.INGEST_VISIBILITY_LAG_SECONDS,
     transactionTimeoutMs: env.INGEST_TRANSACTION_TIMEOUT_MS,
   });
+  if (env.AUDIT_READ_SCOPE === 'scoped' && env.AUDIT_READ_POLICY_FILE === undefined) {
+    throw new Error('Invalid environment: AUDIT_READ_POLICY_FILE is required when AUDIT_READ_SCOPE=scoped');
+  }
+
   assertM3ProductionGuards(env);
   assertComposeJwksConfigured({
     NODE_ENV: env.NODE_ENV,
@@ -834,6 +872,25 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
   return env;
 }
 
+function parseDeploymentEnvironment(
+  config: Record<string, unknown>,
+  nodeEnv: NodeEnv,
+): DeploymentEnvironment {
+  const value = parseEnum(
+    config,
+    'DEPLOYMENT_ENVIRONMENT',
+    DEPLOYMENT_ENVIRONMENTS,
+    nodeEnv,
+    'development',
+  );
+  if (nodeEnv === 'production' && value === 'development') {
+    throw new Error(
+      'Invalid environment: DEPLOYMENT_ENVIRONMENT=development is refused when NODE_ENV=production',
+    );
+  }
+  return value;
+}
+
 function parseAuditReadScope(
   config: Record<string, unknown>,
 ): AuditReadScope | undefined {
@@ -843,7 +900,7 @@ function parseAuditReadScope(
   }
   if (typeof raw !== 'string' || !(AUDIT_READ_SCOPES as readonly string[]).includes(raw)) {
     throw new Error(
-      `Invalid environment: AUDIT_READ_SCOPE must be one of ${AUDIT_READ_SCOPES.join(', ')} in M3 (got ${String(raw)})`,
+      `Invalid environment: AUDIT_READ_SCOPE must be one of ${AUDIT_READ_SCOPES.join(', ')} (got ${String(raw)})`,
     );
   }
   return raw as AuditReadScope;

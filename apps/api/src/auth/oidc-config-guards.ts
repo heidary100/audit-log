@@ -110,7 +110,27 @@ export function assertM3ProductionGuards(env: AppEnv): void {
     );
   }
 
-  throw new Error(
-    'Invalid environment: production audit read authorization is not implemented (O1 is open)',
-  );
+  if (env.AUDIT_READ_SCOPE !== 'scoped') {
+    throw new Error(
+      'Invalid environment: NODE_ENV=production requires AUDIT_READ_SCOPE=scoped (global or unset scope is refused)',
+    );
+  }
+  if (
+    env.AUDIT_READ_POLICY_FILE === undefined ||
+    isDevelopmentPlaceholder(env.AUDIT_READ_POLICY_FILE) ||
+    env.AUDIT_READ_POLICY_FILE.toLowerCase().includes('.example.')
+  ) {
+    throw new Error(
+      'Invalid environment: AUDIT_READ_POLICY_FILE must be a non-placeholder path when NODE_ENV=production',
+    );
+  }
+  if (
+    env.PRODUCER_REGISTRY_FILE === undefined ||
+    isDevelopmentPlaceholder(env.PRODUCER_REGISTRY_FILE) ||
+    env.PRODUCER_REGISTRY_FILE.toLowerCase().includes('.example.')
+  ) {
+    throw new Error(
+      'Invalid environment: PRODUCER_REGISTRY_FILE must be a non-placeholder path when NODE_ENV=production',
+    );
+  }
 }

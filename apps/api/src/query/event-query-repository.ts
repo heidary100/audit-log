@@ -100,12 +100,29 @@ export interface CursorAnchor {
   readonly id: string;
 }
 
+export function producerScopeClause(
+  allowedProducerIds: readonly string[] | undefined,
+): Prisma.Sql | undefined {
+  if (allowedProducerIds === undefined) {
+    return undefined;
+  }
+  if (allowedProducerIds.length === 0) {
+    return Prisma.sql`FALSE`;
+  }
+  return Prisma.sql`"producerId" IN (${Prisma.join(allowedProducerIds)})`;
+}
+
 export function buildListEventsSql(
   query: ListEventsQuery,
   visibilityLagSeconds: number,
   anchor: CursorAnchor | undefined,
+  allowedProducerIds?: readonly string[],
 ): Prisma.Sql {
   const clauses = [Prisma.sql`"occurredAt" IS NOT NULL`, ...filterClauses(query)];
+  const scopeClause = producerScopeClause(allowedProducerIds);
+  if (scopeClause !== undefined) {
+    clauses.push(scopeClause);
+  }
 
   if (query.order === 'receivedAt.asc') {
     clauses.push(
@@ -151,9 +168,15 @@ export function mapEnvelope(row: QueryEventRow): StoredEventEnvelope {
 export async function resolveEventAnchor(
   db: QueryDatabase,
   eventId: string,
+  allowedProducerIds?: readonly string[],
 ): Promise<string | undefined> {
+  const clauses = [Prisma.sql`"eventId" = ${eventId}::uuid`];
+  const scopeClause = producerScopeClause(allowedProducerIds);
+  if (scopeClause !== undefined) {
+    clauses.push(scopeClause);
+  }
   const rows = await db.query<{ id: string }>(
-    Prisma.sql`SELECT id::text AS id FROM audit_events WHERE "eventId" = ${eventId}::uuid`,
+    Prisma.sql`SELECT id::text AS id FROM audit_events WHERE ${Prisma.join(clauses, ' AND ')}`,
   );
   return rows[0]?.id;
 }
@@ -163,9 +186,10 @@ export async function listEvents(
   query: ListEventsQuery,
   visibilityLagSeconds: number,
   anchor: CursorAnchor | undefined,
+  allowedProducerIds?: readonly string[],
 ): Promise<EventListResult> {
   const rows = await db.query<QueryEventRow>(
-    buildListEventsSql(query, visibilityLagSeconds, anchor),
+    buildListEventsSql(query, visibilityLagSeconds, anchor, allowedProducerIds),
   );
   const hasMore = rows.length > query.limit;
   const pageRows = hasMore ? rows.slice(0, query.limit) : rows;
@@ -175,11 +199,17 @@ export async function listEvents(
 export async function findStoredEvent(
   db: QueryDatabase,
   eventId: string,
+  allowedProducerIds?: readonly string[],
 ): Promise<StoredEventEnvelope | undefined> {
+  const clauses = [Prisma.sql`"eventId" = ${eventId}::uuid`];
+  const scopeClause = producerScopeClause(allowedProducerIds);
+  if (scopeClause !== undefined) {
+    clauses.push(scopeClause);
+  }
   const rows = await db.query<QueryEventRow>(
     Prisma.sql`SELECT ${Prisma.raw(EVENT_PROJECTION)}
 FROM audit_events
-WHERE "eventId" = ${eventId}::uuid`,
+WHERE ${Prisma.join(clauses, ' AND ')}`,
   );
   const row = rows[0];
   return row === undefined ? undefined : mapEnvelope(row);

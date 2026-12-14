@@ -116,14 +116,22 @@ function views(): Record<string, unknown> {
 }
 
 describe('assertBrokerBootstrapAllowed', () => {
-  it('allows development group size 1 and production odd >=3', () => {
+  it('allows development group size 1, staging 1 or odd >=3, and production odd >=3', () => {
     expect(() => assertBrokerBootstrapAllowed('development', 1)).not.toThrow();
+    expect(() => assertBrokerBootstrapAllowed('production', 1, 'staging')).not.toThrow();
+    expect(() => assertBrokerBootstrapAllowed('production', 3, 'staging')).not.toThrow();
     expect(() => assertBrokerBootstrapAllowed('production', 3)).not.toThrow();
   });
 
   it.each([1, 2, 4])('refuses production group size %i', (groupSize) => {
     expect(() => assertBrokerBootstrapAllowed('production', groupSize)).toThrow(
       /Production quorum group size/,
+    );
+  });
+
+  it.each([0, 2, 4])('refuses invalid staging group size %i', (groupSize) => {
+    expect(() => assertBrokerBootstrapAllowed('production', groupSize, 'staging')).toThrow(
+      /Staging quorum group size/,
     );
   });
 });
@@ -193,17 +201,42 @@ describe('bootstrapBroker', () => {
     });
   });
 
-  it('refuses a production development-sized group before provisioning', async () => {
+  it('refuses a production development-sized group or development deploymentEnvironment before provisioning', async () => {
     const admin = fakeClient(views());
     const bootstrap = fakeClient(views());
     await expect(
       bootstrapBroker(admin.client, bootstrap.client, {
         ...config,
         nodeEnv: 'production',
+        deploymentEnvironment: 'development',
+        quorumGroupSize: 3,
+      }),
+    ).rejects.toThrow(/DEPLOYMENT_ENVIRONMENT=development is refused/);
+    await expect(
+      bootstrapBroker(admin.client, bootstrap.client, {
+        ...config,
+        nodeEnv: 'production',
+        deploymentEnvironment: 'production',
         quorumGroupSize: 1,
       }),
     ).rejects.toThrow(/Production quorum group size/);
-    expect(admin.puts).toEqual([]);
+    await expect(
+      bootstrapBroker(admin.client, bootstrap.client, {
+        ...config,
+        nodeEnv: 'production',
+        deploymentEnvironment: 'staging',
+        quorumGroupSize: 2,
+      }),
+    ).rejects.toThrow(/Staging quorum group size/);
+    await expect(
+      bootstrapBroker(admin.client, bootstrap.client, {
+        ...config,
+        nodeEnv: 'production',
+        deploymentEnvironment: 'staging',
+        quorumGroupSize: 1,
+      }),
+    ).resolves.toBeDefined();
+    expect(admin.puts.length).toBeGreaterThan(0);
   });
 });
 

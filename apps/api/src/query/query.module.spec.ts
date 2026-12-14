@@ -78,14 +78,18 @@ describe('query module configuration', () => {
   });
 
   it('reads the visibility lag from configuration', () => {
-    expect(buildEventQueryConfig(config({ INGEST_VISIBILITY_LAG_SECONDS: 30 }))).toEqual({
+    expect(
+      buildEventQueryConfig(config({ INGEST_VISIBILITY_LAG_SECONDS: 30, AUDIT_READ_SCOPE: 'scoped' })),
+    ).toEqual({
       visibilityLagSeconds: 30,
+      requireExplicitScope: true,
     });
   });
 
   it('reads the batch staleness window from configuration', () => {
     expect(buildBatchQueryConfig(config({ BATCH_STALE_AFTER_SECONDS: 3600 }))).toEqual({
       staleAfterSeconds: 3600,
+      requireExplicitScope: false,
     });
   });
 });

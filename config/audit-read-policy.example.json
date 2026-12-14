@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "roleMappings": [
+    {
+      "role": "audit.pilot-product.read",
+      "allowedProducerIds": ["pilot-product-staging"]
+    }
+  ]
+}

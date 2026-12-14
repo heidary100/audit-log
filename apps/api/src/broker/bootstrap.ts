@@ -1,4 +1,4 @@
-import type { NodeEnv } from '../config/env.validation.js';
+import type { DeploymentEnvironment, NodeEnv } from '../config/env.validation.js';
 import type { ManagementClient } from './management-client.js';
 
 export interface BrokerAccount {
@@ -9,6 +9,7 @@ export interface BrokerAccount {
 
 export interface BrokerBootstrapConfig {
   readonly nodeEnv: NodeEnv;
+  readonly deploymentEnvironment?: DeploymentEnvironment | undefined;
   readonly vhost: string;
   readonly exchange: string;
   readonly queue: string;
@@ -81,8 +82,29 @@ function queueArguments(config: BrokerBootstrapConfig): Record<string, unknown> 
   };
 }
 
-export function assertBrokerBootstrapAllowed(nodeEnv: NodeEnv, groupSize: number): void {
-  if (nodeEnv === 'production' && (groupSize < 3 || groupSize % 2 === 0)) {
+export function assertBrokerBootstrapAllowed(
+  nodeEnv: NodeEnv,
+  groupSize: number,
+  deploymentEnvironment?: DeploymentEnvironment,
+): void {
+  if (nodeEnv !== 'production') {
+    return;
+  }
+  if (deploymentEnvironment === 'development') {
+    throw new Error(
+      'DEPLOYMENT_ENVIRONMENT=development is refused when NODE_ENV=production',
+    );
+  }
+  if (deploymentEnvironment === 'staging') {
+    const validStaging = groupSize === 1 || (groupSize >= 3 && groupSize % 2 === 1);
+    if (!validStaging) {
+      throw new Error(
+        'Staging quorum group size must be 1 or an odd integer >= 3',
+      );
+    }
+    return;
+  }
+  if (groupSize < 3 || groupSize % 2 === 0) {
     throw new Error(
       'Production quorum group size must be an odd integer >= 3; development size 1 is not permitted',
     );
@@ -235,7 +257,11 @@ export async function bootstrapBroker(
   bootstrapClient: ManagementClient,
   config: BrokerBootstrapConfig,
 ): Promise<BrokerBootstrapResult> {
-  assertBrokerBootstrapAllowed(config.nodeEnv, config.quorumGroupSize);
+  assertBrokerBootstrapAllowed(
+    config.nodeEnv,
+    config.quorumGroupSize,
+    config.deploymentEnvironment,
+  );
 
   const accounts = [
     config.bootstrapAccount,

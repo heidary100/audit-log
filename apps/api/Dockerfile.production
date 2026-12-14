@@ -1,7 +1,7 @@
 # Production image targets for the Admin Audit Logging Service.
 #
-# This file is additive: apps/api/Dockerfile remains the development image and
-# infra/docker-compose.yml is unchanged. Build from the repository root:
+# This file targets production/staging images (`api`, `consumer`, `verifier`),
+# while `apps/api/Dockerfile` remains the development image. Build from root:
 #   docker build --target api      -f apps/api/Dockerfile.production -t audit-api-prod .
 #   docker build --target consumer -f apps/api/Dockerfile.production -t audit-consumer-prod .
 #   docker build --target verifier -f apps/api/Dockerfile.production -t audit-verifier-prod .
@@ -70,6 +70,7 @@ RUN groupadd --gid 10000 audit \
     && useradd --uid 10003 --gid 10000 --no-create-home --shell /usr/sbin/nologin verifier \
     && mkdir -p /var/lib/audit/challenges /var/lib/audit/attestations \
         /var/lib/audit/consumer /var/lib/audit/verifier /var/lib/audit/keys \
+        /etc/audit \
     && chown 10002:10000 /var/lib/audit/challenges \
     && chmod 2770 /var/lib/audit/challenges \
     && chown 10003:10000 /var/lib/audit/attestations \
@@ -78,8 +79,8 @@ RUN groupadd --gid 10000 audit \
     && chmod 700 /var/lib/audit/consumer \
     && chown 10003:10000 /var/lib/audit/verifier \
     && chmod 700 /var/lib/audit/verifier \
-    && chown 0:0 /var/lib/audit/keys \
-    && chmod 755 /var/lib/audit/keys
+    && chown 0:0 /var/lib/audit/keys /etc/audit \
+    && chmod 755 /var/lib/audit/keys /etc/audit
 
 ENV NODE_ENV=production \
     APP_ROOT=/app

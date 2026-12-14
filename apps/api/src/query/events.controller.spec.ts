@@ -19,11 +19,21 @@ function controller(): {
 const UUID = '7a1c4b8e-2d9f-4e6a-9c3b-5d7e8f9a0b1c';
 
 describe('EventsController', () => {
-  it('parses the list query before calling the service', async () => {
+  it('parses the list query before calling the service and forwards scope grant', async () => {
     const { events, list } = controller();
     await events.list({ order: 'receivedAt.asc', limit: '10' });
     expect(list).toHaveBeenCalledWith(
       expect.objectContaining({ order: 'receivedAt.asc', limit: 10 }),
+      undefined,
+    );
+    const scoped = { mode: 'scoped', allowedProducerIds: ['pilot-a'] } as const;
+    await events.list(
+      { order: 'occurredAt.desc', limit: '5' },
+      { auditReadScope: scoped } as never,
+    );
+    expect(list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ order: 'occurredAt.desc', limit: 5 }),
+      scoped,
     );
   });
 
@@ -33,11 +43,14 @@ describe('EventsController', () => {
     expect(list).not.toHaveBeenCalled();
   });
 
-  it('parses the detail path before calling the service', async () => {
+  it('parses the detail path before calling the service and forwards scope grant', async () => {
     const { events, get } = controller();
     await events.detail(UUID);
-    expect(get).toHaveBeenCalledWith(UUID);
+    expect(get).toHaveBeenCalledWith(UUID, undefined);
+    const scoped = { mode: 'scoped', allowedProducerIds: ['pilot-a'] } as const;
+    await events.detail(UUID, { auditReadScope: scoped } as never);
+    expect(get).toHaveBeenLastCalledWith(UUID, scoped);
     expect(() => events.detail('NOT-A-UUID')).toThrow(/canonical lowercase UUID/);
-    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(2);
   });
 });

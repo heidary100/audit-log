@@ -53,8 +53,10 @@ function productionConfig(overrides: Record<string, unknown> = {}): Record<strin
   return {
     ...fullConfig(),
     NODE_ENV: 'production',
+    DEPLOYMENT_ENVIRONMENT: 'production',
     DATABASE_URL: 'postgresql://audit_app:app_password@db.ops.internal:5432/audit_logs',
-    AMQP_CONSUMER_URL: 'amqps://audit-consumer-dev:consumer_password@broker.ops.internal:5671',
+    AMQP_CONSUMER_USER: 'audit-consumer-prod',
+    AMQP_CONSUMER_URL: 'amqps://audit-consumer-prod:consumer_password@broker.ops.internal:5671',
     KEYCLOAK_ISSUER_URL: 'https://sso.ops.internal/realms/operations',
     KEYCLOAK_CLIENT_ID: 'audit-ops-client',
     KEYCLOAK_AUDIENCE: 'audit-ops-client',
@@ -66,6 +68,9 @@ function productionConfig(overrides: Record<string, unknown> = {}): Record<strin
     KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS: '300',
     KEYCLOAK_CLOCK_TOLERANCE_SECONDS: '10',
     KEYCLOAK_ALLOWED_ALGORITHMS: 'RS256',
+    AUDIT_READ_SCOPE: 'scoped',
+    AUDIT_READ_POLICY_FILE: '/etc/audit/read-policy.json',
+    PRODUCER_REGISTRY_FILE: '/etc/audit/producer-registry.json',
     AUDIT_CURSOR_TTL_SECONDS: '900',
     QUERY_RATE_LIMIT_WINDOW_SECONDS: '60',
     QUERY_RATE_LIMIT_MAX_REQUESTS: '120',
@@ -329,10 +334,27 @@ describe('validateEnv', () => {
     expect(validateEnv({ ...fullConfig(), NODE_ENV: nodeEnv })['NODE_ENV']).toBe(nodeEnv);
   });
 
-  it('recognizes production as an allowlisted NODE_ENV but fails closed', () => {
-    expect(() => validateEnv(productionConfig())).toThrow(
-      /production audit read authorization is not implemented \(O1 is open\)/,
+  it('accepts a valid production/staging configuration when O1, T1, and quorum requirements are satisfied', () => {
+    const prod = validateEnv(productionConfig());
+    expect(prod.NODE_ENV).toBe('production');
+    expect(prod.DEPLOYMENT_ENVIRONMENT).toBe('production');
+    expect(prod.AMQP_CONSUMER_USER).toBe('audit-consumer-prod');
+    expect(prod.AUDIT_READ_SCOPE).toBe('scoped');
+
+    const staging = validateEnv(
+      productionConfig({
+        DEPLOYMENT_ENVIRONMENT: 'staging',
+        RABBITMQ_QUORUM_GROUP_SIZE: '1',
+      }),
     );
+    expect(staging.DEPLOYMENT_ENVIRONMENT).toBe('staging');
+    expect(staging.RABBITMQ_QUORUM_GROUP_SIZE).toBe(1);
+  });
+
+  it('rejects DEPLOYMENT_ENVIRONMENT=development when NODE_ENV=production', () => {
+    expect(() =>
+      validateEnv(productionConfig({ DEPLOYMENT_ENVIRONMENT: 'development' })),
+    ).toThrow(/DEPLOYMENT_ENVIRONMENT=development is refused when NODE_ENV=production/);
   });
 
   it.each([
@@ -458,6 +480,22 @@ describe('validateEnv', () => {
           AMQP_CONSUMER_URL: 'amqps://audit-consumer-dev:p@127.0.0.1:5671',
         })['AMQP_CONSUMER_URL'],
       ).toBe('amqps://audit-consumer-dev:p@127.0.0.1:5671');
+    });
+
+    it('validates AMQP_CONSUMER_URL username against explicit AMQP_CONSUMER_USER', () => {
+      const env = validateEnv({
+        ...fullConfig(),
+        AMQP_CONSUMER_USER: 'audit-consumer-custom',
+        AMQP_CONSUMER_URL: 'amqp://audit-consumer-custom:p@127.0.0.1:5672',
+      });
+      expect(env.AMQP_CONSUMER_USER).toBe('audit-consumer-custom');
+      expect(() =>
+        validateEnv({
+          ...fullConfig(),
+          AMQP_CONSUMER_USER: 'audit-consumer-custom',
+          AMQP_CONSUMER_URL: 'amqp://audit-consumer-dev:p@127.0.0.1:5672',
+        }),
+      ).toThrow(/AMQP_CONSUMER_URL must authenticate as exactly audit-consumer-custom/);
     });
   });
 
@@ -711,8 +749,14 @@ describe('validateEnv', () => {
 
     it.each(['producer', 'GLOBAL', 42])('rejects AUDIT_READ_SCOPE %s', (scope) => {
       expect(() => validateEnv({ ...fullConfig(), AUDIT_READ_SCOPE: scope })).toThrow(
-        /AUDIT_READ_SCOPE must be one of global/,
+        /AUDIT_READ_SCOPE must be one of global, scoped/,
       );
+    });
+
+    it('requires AUDIT_READ_POLICY_FILE when AUDIT_READ_SCOPE=scoped', () => {
+      expect(() =>
+        validateEnv({ ...fullConfig(), AUDIT_READ_SCOPE: 'scoped' }),
+      ).toThrow(/AUDIT_READ_POLICY_FILE is required when AUDIT_READ_SCOPE=scoped/);
     });
 
     it.each(['realm', 'client'])('accepts the role source %s', (source) => {
@@ -796,10 +840,13 @@ describe('validateEnv', () => {
   });
 
   describe('production fail-closed guards', () => {
-    it('M3 refuses production before the M2 T1 guard while O1 is open', () => {
-      expect(() => validateEnv(productionConfig())).toThrow(
-        /production audit read authorization is not implemented \(O1 is open\)/,
-      );
+    it('refuses global or unset AUDIT_READ_SCOPE in production', () => {
+      expect(() =>
+        validateEnv(productionConfig({ AUDIT_READ_SCOPE: 'global' })),
+      ).toThrow(/requires AUDIT_READ_SCOPE=scoped/);
+      expect(() =>
+        validateEnv(without(productionConfig(), 'AUDIT_READ_SCOPE')),
+      ).toThrow(/requires AUDIT_READ_SCOPE=scoped/);
     });
 
     it('rejects a production quorum group size below three via the M2 guard', () => {
@@ -807,9 +854,47 @@ describe('validateEnv', () => {
         ...fullConfig(),
         RABBITMQ_QUORUM_GROUP_SIZE: '1',
       });
-      expect(() => assertM2ProductionGuards({ ...env, NODE_ENV: 'production' })).toThrow(
-        /RABBITMQ_QUORUM_GROUP_SIZE must be an odd integer >= 3/,
-      );
+      expect(() =>
+        assertM2ProductionGuards({
+          ...env,
+          NODE_ENV: 'production',
+          DEPLOYMENT_ENVIRONMENT: 'production',
+          AMQP_CONSUMER_USER: 'audit-consumer-prod',
+        }),
+      ).toThrow(/RABBITMQ_QUORUM_GROUP_SIZE must be an odd integer >= 3/);
+    });
+
+    it('rejects invalid staging quorum group sizes (even) and allows 1 or odd >= 3', () => {
+      const env = validateEnv(fullConfig());
+      expect(() =>
+        assertM2ProductionGuards({
+          ...env,
+          NODE_ENV: 'production',
+          DEPLOYMENT_ENVIRONMENT: 'staging',
+          RABBITMQ_QUORUM_GROUP_SIZE: 2,
+          AMQP_CONSUMER_USER: 'audit-consumer-staging',
+        }),
+      ).toThrow(/staging RABBITMQ_QUORUM_GROUP_SIZE must be 1 or an odd integer >= 3/);
+
+      expect(() =>
+        assertM2ProductionGuards({
+          ...env,
+          NODE_ENV: 'production',
+          DEPLOYMENT_ENVIRONMENT: 'staging',
+          RABBITMQ_QUORUM_GROUP_SIZE: 1,
+          AMQP_CONSUMER_USER: 'audit-consumer-staging',
+        }),
+      ).not.toThrow();
+
+      expect(() =>
+        assertM2ProductionGuards({
+          ...env,
+          NODE_ENV: 'production',
+          DEPLOYMENT_ENVIRONMENT: 'staging',
+          RABBITMQ_QUORUM_GROUP_SIZE: 3,
+          AMQP_CONSUMER_USER: 'audit-consumer-staging',
+        }),
+      ).not.toThrow();
     });
 
     it('rejects an even production quorum group size via the M2 guard', () => {
@@ -818,7 +903,9 @@ describe('validateEnv', () => {
         assertM2ProductionGuards({
           ...env,
           NODE_ENV: 'production',
+          DEPLOYMENT_ENVIRONMENT: 'production',
           RABBITMQ_QUORUM_GROUP_SIZE: 4,
+          AMQP_CONSUMER_USER: 'audit-consumer-prod',
         }),
       ).toThrow(/RABBITMQ_QUORUM_GROUP_SIZE must be an odd integer >= 3/);
     });
@@ -829,22 +916,29 @@ describe('validateEnv', () => {
         assertM2ProductionGuards({
           ...env,
           NODE_ENV: 'production',
+          DEPLOYMENT_ENVIRONMENT: 'production',
           RABBITMQ_QUORUM_GROUP_SIZE: 3,
           DB_BOOTSTRAP_CREATEDB: true,
+          AMQP_CONSUMER_USER: 'audit-consumer-prod',
         }),
       ).toThrow(/development CREATEDB bootstrap privilege is refused/);
     });
 
-    it('rejects the development broker account because T1 is not implemented', () => {
-      const env = validateEnv(fullConfig());
-      expect(() =>
-        assertM2ProductionGuards({
-          ...env,
-          NODE_ENV: 'production',
-          RABBITMQ_QUORUM_GROUP_SIZE: 3,
-        }),
-      ).toThrow(/development broker account audit-consumer-dev is not permitted/);
-    });
+    it.each(['audit-consumer-dev', 'pilot-dev', 'change_me_consumer', 'local-dev-consumer'])(
+      'rejects development/placeholder AMQP_CONSUMER_USER %s in production',
+      (consumerUser) => {
+        const env = validateEnv(fullConfig());
+        expect(() =>
+          assertM2ProductionGuards({
+            ...env,
+            NODE_ENV: 'production',
+            DEPLOYMENT_ENVIRONMENT: 'production',
+            RABBITMQ_QUORUM_GROUP_SIZE: 3,
+            AMQP_CONSUMER_USER: consumerUser,
+          }),
+        ).toThrow(/development or placeholder AMQP_CONSUMER_USER is not permitted/);
+      },
+    );
 
     it.each([
       'RABBITMQ_MAX_LENGTH',

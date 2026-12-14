@@ -1,0 +1,15 @@
+{
+  "developmentOnly": false,
+  "producers": [
+    {
+      "brokerUserId": "audit-pilot-product-staging",
+      "producerId": "pilot-product-staging",
+      "allowedSources": [
+        {
+          "product": "pilot-product",
+          "environment": "staging"
+        }
+      ]
+    }
+  ]
+}

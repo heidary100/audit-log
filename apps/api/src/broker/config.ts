@@ -1,4 +1,8 @@
-import type { NodeEnv } from '../config/env.validation.js';
+import {
+  DEPLOYMENT_ENVIRONMENTS,
+  type DeploymentEnvironment,
+  type NodeEnv,
+} from '../config/env.validation.js';
 import type { BrokerBootstrapConfig } from './bootstrap.js';
 import { parseBrokerAccountUrl, type BrokerCredentials } from './credentials.js';
 
@@ -42,6 +46,54 @@ function nodeEnvOf(env: NodeJS.ProcessEnv): NodeEnv {
   throw new Error('NODE_ENV must be explicitly development, test or production');
 }
 
+function deploymentEnvOf(env: NodeJS.ProcessEnv, nodeEnv: NodeEnv): DeploymentEnvironment {
+  const raw = env['DEPLOYMENT_ENVIRONMENT'];
+  if (raw === undefined || raw === '') {
+    if (nodeEnv === 'production') {
+      throw new Error('DEPLOYMENT_ENVIRONMENT is required when NODE_ENV=production');
+    }
+    return 'development';
+  }
+  if (!(DEPLOYMENT_ENVIRONMENTS as readonly string[]).includes(raw)) {
+    throw new Error(
+      `DEPLOYMENT_ENVIRONMENT must be one of ${DEPLOYMENT_ENVIRONMENTS.join(', ')}`,
+    );
+  }
+  if (nodeEnv === 'production' && raw === 'development') {
+    throw new Error('DEPLOYMENT_ENVIRONMENT=development is refused when NODE_ENV=production');
+  }
+  return raw as DeploymentEnvironment;
+}
+
+function isDevelopmentAccountName(username: string): boolean {
+  const lower = username.toLowerCase();
+  return (
+    lower.endsWith('-dev') ||
+    lower.includes('change_me') ||
+    lower.includes('local-dev') ||
+    lower.includes('example.invalid')
+  );
+}
+
+function brokerUsernameOf(
+  env: NodeJS.ProcessEnv,
+  key: 'AMQP_PRODUCER_USER' | 'AMQP_CONSUMER_USER',
+  developmentDefault: string,
+  nodeEnv: NodeEnv,
+): string {
+  const raw = env[key];
+  if (raw === undefined || raw === '') {
+    if (nodeEnv === 'production') {
+      throw new Error(`${key} is required when NODE_ENV=production`);
+    }
+    return developmentDefault;
+  }
+  if (nodeEnv === 'production' && isDevelopmentAccountName(raw)) {
+    throw new Error(`development or placeholder ${key} is not permitted when NODE_ENV=production`);
+  }
+  return raw;
+}
+
 /**
  * Build the operator-only broker bootstrap configuration from the ignored
  * operator environment. Unlike the runtime validator this does not strip the
@@ -49,22 +101,36 @@ function nodeEnvOf(env: NodeJS.ProcessEnv): NodeEnv {
  */
 export function buildBrokerOperatorConfig(env: NodeJS.ProcessEnv): BrokerOperatorConfig {
   const nodeEnv = nodeEnvOf(env);
+  const deploymentEnvironment = deploymentEnvOf(env, nodeEnv);
   const adminUser = required(env, 'RABBITMQ_DEFAULT_USER');
   const adminPassword = required(env, 'RABBITMQ_DEFAULT_PASS');
   const bootstrap = parseBrokerAccountUrl(required(env, 'AMQP_BOOTSTRAP_URL'), 'audit-bootstrap');
+  const expectedProducerUser = brokerUsernameOf(
+    env,
+    'AMQP_PRODUCER_USER',
+    'audit-producer-dev',
+    nodeEnv,
+  );
+  const expectedConsumerUser = brokerUsernameOf(
+    env,
+    'AMQP_CONSUMER_USER',
+    'audit-consumer-dev',
+    nodeEnv,
+  );
   const producer = parseBrokerAccountUrl(
     required(env, 'AMQP_PRODUCER_URL'),
-    'audit-producer-dev',
+    expectedProducerUser,
   );
   const consumer = parseBrokerAccountUrl(
     required(env, 'AMQP_CONSUMER_URL'),
-    'audit-consumer-dev',
+    expectedConsumerUser,
   );
   const policyManagerUser = required(env, 'RABBITMQ_POLICY_MANAGER_USER');
   const policyManagerPassword = required(env, 'RABBITMQ_POLICY_MANAGER_PASSWORD');
 
   const config: BrokerBootstrapConfig = {
     nodeEnv,
+    deploymentEnvironment,
     vhost: env['RABBITMQ_VHOST'] ?? '/',
     exchange: env['RABBITMQ_EVENT_EXCHANGE'] ?? 'audit.events',
     queue: env['RABBITMQ_EVENT_QUEUE'] ?? 'audit.events.ingest',

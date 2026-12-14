@@ -250,6 +250,25 @@ capacity/retention/access remains
 open, no decision is closed, and changing DLX/strategy/queue arguments while
 unconfirmed dead-letter messages exist requires an operator-safe procedure.
 
+### 6.2 Change note — v0.1 pilot deployment readiness (2026-12-14)
+
+Following the 2026-12-14 owner/team alignment recorded in
+`openspec/changes/v0-1-pilot-deployment-readiness/`:
+
+- **O1 (v0.1 scoped read):** `AUDIT_READ_SCOPE=scoped` + `AUDIT_READ_POLICY_FILE`
+  enforces role-to-`producerId` filtering server-side across event list, detail,
+  batch lookup, and cursor fingerprints. `global` remains development-only and
+  refused in `NODE_ENV=production`.
+- **T1 (v0.1 broker identity):** `AMQP_CONSUMER_USER` and `developmentOnly: false`
+  producer registries are supported in `NODE_ENV=production`, while development
+  identities and `development` source environments remain refused.
+- **Staging vs. production quorum:** `DEPLOYMENT_ENVIRONMENT=staging` allows
+  single-node quorum (`1`) or odd `>= 3` on dedicated staging RabbitMQ 4.4.1;
+  `DEPLOYMENT_ENVIRONMENT=production` strictly enforces odd `>= 3`.
+- **Unchanged open items:** `T5`, `O2`, `T6`, `T7`/`R-03`, `O5`, `O6`/`T11`,
+  `T14` (production key custody), `R-01`, and `R-02` remain open, and all 12
+  ADRs remain *Proposed*.
+
 - When an item is decided, record the decision (and the ADR, if any) here,
   move the row to a "Decided" table with date and decider, and update every
   document that references it in the same change.

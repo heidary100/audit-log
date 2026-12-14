@@ -233,4 +233,39 @@ describe('mapEnvelope / detail / anchor', () => {
     const absent = fakeDb(async () => []);
     await expect(resolveEventAnchor(absent, UUID)).resolves.toBeUndefined();
   });
+
+  it('applies allowedProducerIds scope filters across list, anchor, and detail queries', async () => {
+    const { text: listSql, values: listValues } = sqlParts(
+      buildListEventsSql(query(), 30, undefined, ['pilot-a', 'pilot-b']),
+    );
+    expect(listSql).toContain('"producerId" IN ($1,$2)');
+    expect(listValues).toEqual(['pilot-a', 'pilot-b', 51]);
+
+    const { text: emptyScopeSql } = sqlParts(buildListEventsSql(query(), 30, undefined, []));
+    expect(emptyScopeSql).toContain('FALSE');
+
+    const anchorCalls: { text: string; values: unknown[] }[] = [];
+    await resolveEventAnchor(
+      fakeDb(async (text, values) => {
+        anchorCalls.push({ text, values });
+        return [{ id: '99' }];
+      }),
+      UUID,
+      ['pilot-a'],
+    );
+    expect(anchorCalls[0]?.text).toContain('"producerId" IN ($2)');
+    expect(anchorCalls[0]?.values).toEqual([UUID, 'pilot-a']);
+
+    const detailCalls: { text: string; values: unknown[] }[] = [];
+    await findStoredEvent(
+      fakeDb(async (text, values) => {
+        detailCalls.push({ text, values });
+        return [];
+      }),
+      UUID,
+      ['pilot-a'],
+    );
+    expect(detailCalls[0]?.text).toContain('"producerId" IN ($2)');
+    expect(detailCalls[0]?.values).toEqual([UUID, 'pilot-a']);
+  });
 });

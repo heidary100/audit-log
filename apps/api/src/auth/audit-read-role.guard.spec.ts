@@ -4,6 +4,7 @@ import { Reflector } from '@nestjs/core';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppEnv } from '../config/env.validation.js';
 import { Public } from '../http/public-route.js';
+import { createAuditReadPolicy, type AuditReadPolicy } from './audit-read-policy.js';
 import { AuditReadRoleGuard } from './audit-read-role.guard.js';
 
 class PrivateController {
@@ -34,6 +35,7 @@ function publicContext(request: Record<string, unknown>): ExecutionContext {
 function guard(
   roleName = 'audit.read',
   readScope: AppEnv['AUDIT_READ_SCOPE'] = 'global',
+  policy?: AuditReadPolicy,
 ): AuditReadRoleGuard {
   return new AuditReadRoleGuard(
     {
@@ -41,6 +43,7 @@ function guard(
     } as unknown as ConfigService<AppEnv, true>,
     metrics(),
     new Reflector(),
+    policy,
   );
 }
 
@@ -104,10 +107,43 @@ describe('AuditReadRoleGuard', () => {
     ).toBe(true);
   });
 
-  it('refuses access when no approved global scope is configured', () => {
+  it('refuses access when no approved scope is configured', () => {
     expect(() =>
       guard('audit.read', null as unknown as AppEnv['AUDIT_READ_SCOPE']).canActivate(
         context({ path: '/v1/events', principal: { subject: 'u', roles: ['audit.read'] } }),
+      ),
+    ).toThrow(expect.objectContaining({ status: 403 }));
+  });
+
+  it('grants scoped access with resolved producerIds and denies unmapped roles', () => {
+    const policy = createAuditReadPolicy({
+      version: 1,
+      roleMappings: [{ role: 'audit.pilot-a.read', allowedProducerIds: ['pilot-a'] }],
+    });
+
+    const allowedReq: Record<string, unknown> = {
+      path: '/v1/events',
+      principal: { subject: 'u', roles: ['audit.pilot-a.read'] },
+    };
+    expect(guard('audit.read', 'scoped', policy).canActivate(context(allowedReq))).toBe(true);
+    expect(allowedReq['auditReadScope']).toEqual({
+      mode: 'scoped',
+      allowedProducerIds: ['pilot-a'],
+    });
+
+    expect(() =>
+      guard('audit.read', 'scoped', policy).canActivate(
+        context({ path: '/v1/events', principal: { subject: 'u', roles: ['audit.other.read'] } }),
+      ),
+    ).toThrow(expect.objectContaining({ status: 403 }));
+
+    expect(() =>
+      guard('audit.read', 'scoped', policy).canActivate(context({ path: '/v1/events' })),
+    ).toThrow(expect.objectContaining({ status: 403 }));
+
+    expect(() =>
+      guard('audit.read', 'scoped', undefined).canActivate(
+        context({ path: '/v1/events', principal: { subject: 'u', roles: ['audit.pilot-a.read'] } }),
       ),
     ).toThrow(expect.objectContaining({ status: 403 }));
   });

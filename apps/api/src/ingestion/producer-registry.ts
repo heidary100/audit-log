@@ -21,8 +21,7 @@ export interface ProducerRegistryEntry {
 }
 
 export interface ProducerRegistry {
-  /** M2 has no production mechanism; this is always a development registry. */
-  readonly developmentOnly: true;
+  readonly developmentOnly: boolean;
   readonly entries: readonly ProducerRegistryEntry[];
   resolve(brokerUserId: string): ProducerRegistryEntry | undefined;
   isSourceAuthorized(entry: ProducerRegistryEntry, source: AllowedSource): boolean;
@@ -129,10 +128,21 @@ function parseRegistryJson(source: string, filePath: string): unknown {
   }
 }
 
+function isDevelopmentBrokerUser(brokerUserId: string): boolean {
+  const lower = brokerUserId.toLowerCase();
+  return (
+    brokerUserId === 'audit-producer-dev' ||
+    lower.endsWith('-dev') ||
+    lower.includes('change_me') ||
+    lower.includes('local-dev') ||
+    lower.includes('example.invalid')
+  );
+}
+
 /**
  * Validate a parsed registry and build lookup helpers. Startup fails closed
- * for a non-development registry: the production mechanism (T1) is not
- * implemented and must never be claimed by this development slice.
+ * when `NODE_ENV=production` is paired with a development-only registry or
+ * development broker users/environments.
  */
 export function createProducerRegistry(raw: unknown, nodeEnv: NodeEnv): ProducerRegistry {
   const root = asRecord(raw);
@@ -141,9 +151,13 @@ export function createProducerRegistry(raw: unknown, nodeEnv: NodeEnv): Producer
   }
   assertExactKeys(root, ROOT_KEYS, 'root');
 
-  if (root['developmentOnly'] !== true) {
+  const developmentOnly = root['developmentOnly'];
+  if (typeof developmentOnly !== 'boolean') {
+    throw new Error('Producer registry developmentOnly must be a boolean');
+  }
+  if (nodeEnv === 'production' && developmentOnly) {
     throw new Error(
-      'Producer registry must be marked developmentOnly: true; production producer identity (T1) is not implemented',
+      'NODE_ENV=production cannot use a developmentOnly: true producer registry',
     );
   }
 
@@ -163,20 +177,26 @@ export function createProducerRegistry(raw: unknown, nodeEnv: NodeEnv): Producer
     if (producerIds.has(entry.producerId)) {
       throw new Error(`Producer registry has duplicate producerId: ${entry.producerId}`);
     }
+    if (nodeEnv === 'production') {
+      if (isDevelopmentBrokerUser(entry.brokerUserId)) {
+        throw new Error(
+          `Producer registry cannot use development/placeholder brokerUserId in production: ${entry.brokerUserId}`,
+        );
+      }
+      if (entry.allowedSources.some((source) => source.environment === 'development')) {
+        throw new Error(
+          `Producer registry cannot authorize development source environments in production (${entry.producerId})`,
+        );
+      }
+    }
     brokerUsers.add(entry.brokerUserId);
     producerIds.add(entry.producerId);
-  }
-
-  if (nodeEnv === 'production') {
-    throw new Error(
-      'NODE_ENV=production cannot use the development-only producer registry; production producer identity (T1) is not implemented',
-    );
   }
 
   const byBrokerUserId = new Map(entries.map((entry) => [entry.brokerUserId, entry]));
 
   return {
-    developmentOnly: true,
+    developmentOnly,
     entries,
     resolve(brokerUserId: string): ProducerRegistryEntry | undefined {
       return byBrokerUserId.get(brokerUserId);
