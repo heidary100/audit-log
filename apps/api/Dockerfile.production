@@ -23,7 +23,7 @@ RUN apt-get update \
 
 RUN corepack enable \
     && corepack prepare pnpm@12.17.0 --activate \
-    && chmod -R a+rX /usr/local/share/corepack \
+    && chmod -R go-w,a+rX /usr/local/share/corepack \
     && pnpm --version
 
 WORKDIR /app

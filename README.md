@@ -119,7 +119,7 @@ Workload environment validation is strictly **workload-scoped**:
 | `DATABASE_URL` | Req | API, Consumer | Runtime | **Secret** | `postgres(ql)://audit_app:<pw>@<host>:<port>/<db>?schema=public`; non-loopback, no placeholders | `postgresql://audit_app:<SECRET>@<DB_HOST>:5432/audit_logs?schema=public` | DevOps | `must authenticate as exactly audit_app` / `O7` placeholder refusal |
 | `DB_BOOTSTRAP_CREATEDB` | Opt (`false`) | API, Consumer, Bootstrap | Runtime | No | Boolean `'true'\|'false'`; `'true'` **refused** in `NODE_ENV=production` | `false` | DevOps | `development CREATEDB bootstrap privilege is refused when NODE_ENV=production` |
 | `AMQP_CONSUMER_USER` | Req | Consumer, Bootstrap | Runtime | No | Non-empty; refuses `audit-consumer-dev`, `*-dev`, `change_me`, `local-dev`, `example.invalid` | `audit-consumer-staging` | DevOps | `AMQP_CONSUMER_USER is required in production` / `(T1)` refusal |
-| `AMQP_CONSUMER_URL` | Req | Consumer, Bootstrap | Runtime | **Secret** | `amqp://` or `amqps://` with username === `AMQP_CONSUMER_USER`; non-loopback | `amqp://audit-consumer-staging:<SECRET>@<RMQ_HOST>:5672/` | DevOps | `AMQP_CONSUMER_URL must authenticate as exactly <AMQP_CONSUMER_USER>` / placeholder refusal |
+| `AMQP_CONSUMER_URL` | Req | Consumer, Bootstrap | Runtime | **Secret** | `amqp://` or `amqps://` with username === `AMQP_CONSUMER_USER` & vhost path matching `<STAGING_VHOST>`; non-loopback | `amqp://<AMQP_CONSUMER_USER>:<SECRET>@rabbitmq:5672/<URL_VHOST_PATH>` | DevOps | `AMQP_CONSUMER_URL must authenticate as exactly <AMQP_CONSUMER_USER>` / placeholder refusal |
 | `AMQP_PREFETCH` | Opt (`10`) | Consumer | Runtime | No | Integer `>= 1` | `10` | DevOps | `AMQP_PREFETCH must be an integer >= 1` |
 | `AMQP_RECONNECT_INITIAL_MS` | Opt (`1000`) | Consumer | Runtime | No | Integer `>= 1`; `<= AMQP_RECONNECT_MAX_MS` | `1000` | DevOps | `must be an integer >= 1` / `AMQP_RECONNECT maximum must be >= initial` |
 | `AMQP_RECONNECT_MAX_MS` | Opt (`30000`) | Consumer | Runtime | No | Integer `>= 1`; `>= AMQP_RECONNECT_INITIAL_MS` | `30000` | DevOps | `must be an integer >= 1` / range error |
@@ -185,12 +185,12 @@ Workload environment validation is strictly **workload-scoped**:
 | `POLICY_ATTESTATION_CONSUMER_UID` | Req (`Compose sets 10002`) | Verifier, Consumer | No | Integer `>= 0`, `!== VERIFIER_UID` | `10002` | Compose | Same |
 | `POLICY_ATTESTATION_ENVIRONMENT` | Req | Verifier, Consumer | No | Non-empty string; must match between verifier & consumer | `staging` | DevOps | Required string / `ENV_MISMATCH` |
 | `POLICY_ATTESTATION_BROKER_CLUSTER` | Req | Verifier, Consumer | No | Non-empty cluster name matching `verifier:fingerprint` | `audit-staging-rmq` | DevOps | Required string / `CLUSTER_MISMATCH` |
-| `POLICY_ATTESTATION_VHOST` | Opt (`'/'`) | Verifier, Consumer | No | Broker vhost name | `/` | DevOps | `VHOST_MISMATCH` if mismatch |
+| `POLICY_ATTESTATION_VHOST` | Opt (`'/'`, **set explicitly if vhost != `/`**) | Verifier, Consumer | No | Exact RabbitMQ virtual host matching `RABBITMQ_VHOST` & `AMQP_CONSUMER_URL` | `<STAGING_VHOST>` | DevOps | `VHOST_MISMATCH` if mismatch |
 | `POLICY_ATTESTATION_QUEUE` | Opt (`'audit.events.ingest'`) | Verifier, Consumer | No | Ingest queue name | `audit.events.ingest` | App Owner | `QUEUE_MISMATCH` / `QUEUE_MISSING` |
 | `POLICY_ATTESTATION_EXPECTED_POLICY_FINGERPRINT` | Req | Verifier, Consumer | No | 64-hex SHA-256 generated via `verifier:fingerprint` | `<64_HEX_FROM_VERIFIER_FINGERPRINT>` | DevOps | `must be a 64-character hex SHA-256 digest` / `FINGERPRINT_MISMATCH` |
 | `POLICY_ATTESTATION_CHALLENGE_DIR` | Req (`Compose sets`) | Verifier, Consumer | No | Absolute path outside repo, mode `2770`, owner `10002` | `/var/lib/audit/challenges` | Compose | `DIRECTORY_MODE` / `DIRECTORY_OWNER` |
 | `POLICY_ATTESTATION_ATTESTATION_DIR` | Req (`Compose sets`) | Verifier, Consumer | No | Absolute path outside repo, mode `2750`, owner `10003` | `/var/lib/audit/attestations` | Compose | `DIRECTORY_MODE` / `DIRECTORY_OWNER` |
-| `POLICY_ATTESTATION_KEYRING_FILE` | Req (`Compose sets`) | Verifier, Consumer | No | Absolute path outside repo, owner `0` or `10002`, mode `0644`/`0640` | `/var/lib/audit/keys/keyring.json` | Compose / DevOps | `FILE_OWNER` / `FILE_MODE` / `DIRECTORY_MODE` |
+| `POLICY_ATTESTATION_KEYRING_FILE` | Req (`Compose sets`) | Verifier, Consumer | No | Absolute path outside repo; in distinct-UID mode **root-owned (`uid 0`)**, mode `0640`/`0440`/`0644`/`0444` (`10002`/`10003` & `0400`/`0600` refused) | `/var/lib/audit/keys/keyring.json` | Compose / DevOps | `FILE_OWNER` / `FILE_MODE` / `DIRECTORY_MODE` |
 | `POLICY_ATTESTATION_CONSUMER_STATE_FILE` | Req (`Compose sets`) | Consumer only | No | Absolute path outside repo, parent `0700` owned by `10002`, initialized via `consumer:state:init` | `/var/lib/audit/consumer/accepted.json` | Compose / DevOps | Aborts consumer startup if missing or corrupt |
 | `POLICY_ATTESTATION_REPLICA_ID` | Opt (`audit-consumer`) | Consumer only | No | Unique replica identifier if multiple consumer replicas share challenge/attestation storage | `audit-consumer-staging-1` | DevOps | Must be non-empty if set |
 | `POLICY_ATTESTATION_KEY_ID` | Req | Verifier only | No | Key ID matching entry in `keyring.json` | `staging-verifier-1` | DevOps / Custodian | Fails verification (`KEY_UNKNOWN`) |
@@ -223,10 +223,11 @@ Workload environment validation is strictly **workload-scoped**:
 |---|---|---|---|---|
 | `DATABASE_MIGRATION_URL` | `migrate` container (`prisma migrate deploy`), `db:status`, `db:bootstrap`, `prisma migrate diff` | **Secret** | `postgresql://audit_migrator:<pw>@<host>:<port>/<db>?schema=public` (`selectPrismaDatasourceUrl` never falls back to `DATABASE_URL`) | `DATABASE_MIGRATION_URL is required for Prisma migration commands` |
 | `DATABASE_BOOTSTRAP_URL` | `pnpm -C apps/api db:bootstrap` | **Secret** | Bootstrap superuser / `CREATEROLE` PostgreSQL URL | `DATABASE_BOOTSTRAP_URL is required` |
+| `RABBITMQ_VHOST` | `broker:bootstrap`, `broker:policy:apply` / `verify` | No | Default `'/'`; **must** equal `<STAGING_VHOST>` (`POLICY_ATTESTATION_VHOST` and AMQP URL paths) | Used unvalidated by `encodeURIComponent(vhost)`; HTTP API 404 if vhost missing |
 | `RABBITMQ_DEFAULT_USER` / `_PASS` | `broker:bootstrap` | `_PASS` **Secret** | Admin user/pass on RabbitMQ Management API | `RABBITMQ_DEFAULT_USER/PASS is required` |
 | `RABBITMQ_MANAGEMENT_URL` | `broker:bootstrap` | No | Default `http://127.0.0.1:15672` | Connection error |
-| `AMQP_BOOTSTRAP_URL` | `broker:bootstrap` | **Secret** | Must authenticate as exact username `'audit-bootstrap'` | `must authenticate as exactly audit-bootstrap` |
-| `AMQP_PRODUCER_USER` / `_URL` | `broker:bootstrap` | `_URL` **Secret** | Prod refuses unset/`-dev`/placeholders; URL user must match `AMQP_PRODUCER_USER` | `AMQP_PRODUCER_USER is required when NODE_ENV=production` / `-dev` refused |
+| `AMQP_BOOTSTRAP_URL` | `broker:bootstrap` | **Secret** | Must authenticate as exact username `'audit-bootstrap'` & match `<STAGING_VHOST>` | `must authenticate as exactly audit-bootstrap` |
+| `AMQP_PRODUCER_USER` / `_URL` | `broker:bootstrap` | `_URL` **Secret** | Prod refuses unset/`-dev`/placeholders; URL user must match `AMQP_PRODUCER_USER` & `<STAGING_VHOST>` | `AMQP_PRODUCER_USER is required when NODE_ENV=production` / `-dev` refused |
 | `RABBITMQ_POLICY_MANAGEMENT_URL`, `_MANAGER_USER`, `_MANAGER_PASSWORD`, `_AUDIT_FILE`, `_OWNERSHIP_ALLOWLIST`, `_APPROVED_QUEUES`, `_APPROVAL_REFERENCE` | `broker:policy:apply {init\|existing}`, `broker:policy:verify` | `_PASSWORD` **Secret** | Dedicated `policymaker` user distinct from default/AMQP accounts; audit file path outside repo; `APPROVAL_REFERENCE` required for `existing` | Fails closed on reused credentials, missing audit path, or policy mismatch |
 
 ### Secret and Config File Mounts
@@ -237,7 +238,7 @@ Every file mounted in `docker-compose.production.yml` lives outside the containe
 |---|---|---|---|---|---|
 | `AUDIT_READ_POLICY_HOST_PATH` | `/etc/audit/read-policy.json:ro` | `api` only | `0:0` or `10001:10000` (readable by UID `10001`) | `0644` (or `0640` grp `10000`) | Model after [`config/audit-read-policy.example.json`](config/audit-read-policy.example.json); never name `.example.` in prod |
 | `PRODUCER_REGISTRY_HOST_PATH` | `/etc/audit/producer-registry.json:ro` | `consumer` only | `0:0` or `10002:10000` (readable by UID `10002`) | `0644` (or `0640` grp `10000`) | Model after [`config/producer-registry.staging.example.json`](config/producer-registry.staging.example.json) (`"developmentOnly": false`) |
-| `AUDIT_PUBLIC_KEYRING_HOST_PATH` | `/var/lib/audit/keys/keyring.json:ro` | `verifier`, `consumer` | `0:10000` (`root:audit`; or `0:0` with `0644`, never writable by `10002`) | `0640` / `0644` | Ed25519 SPKI public key JSON `{ "keys": [{ "keyId": "<KEY_ID>", "publicKeyPem": "..." }] }` (`FILE_OWNER`/`FILE_MODE` fail-closed) |
+| `AUDIT_PUBLIC_KEYRING_HOST_PATH` | `/var/lib/audit/keys/keyring.json:ro` | `verifier`, `consumer` | **`0:10000` (`root:audit`) or `0:0`** (in distinct-UID mode UID `10002`/`10003` & parent non-root owners are **refused**) | **`0640`/`0440` (`0:10000`) or `0644`/`0444` (`0:0`)** (`0400`/`0600` **refused**) | Ed25519 SPKI public key JSON `{ "keys": [{ "keyId": "<KEY_ID>", "publicKeyPem": "..." }] }` (`FILE_OWNER`/`FILE_MODE` fail-closed) |
 | `AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH` | `/var/lib/audit/verifier/private.pem:ro` | **`verifier` ONLY** | `10003:10000` (`verifier`) inside `0700` dir | `0400` / `0600` | Staging Ed25519 PKCS#8 private key generated on trusted admin host (see below) |
 | Named vol `audit-policy-challenges` | `/var/lib/audit/challenges` | `consumer` (`rw`), `verifier` (`rw`) | `10002:10000` (`consumer:audit`) | `2770` | Pre-created in `Dockerfile.production` |
 | Named vol `audit-policy-attestations` | `/var/lib/audit/attestations` (`:ro` on consumer) | `verifier` (`rw`), `consumer` (`ro`) | `10003:10000` (`verifier:audit`) | `2750` | Pre-created in `Dockerfile.production` |
@@ -253,7 +254,8 @@ openssl pkey -in private.pem -pubout -out public.pem
 # Build keyring.json containing keyId (matching POLICY_ATTESTATION_KEY_ID) and exact PEM string of public.pem:
 node -e 'const fs=require("node:fs"); console.log(JSON.stringify({keys:[{keyId:process.argv[1], publicKeyPem:fs.readFileSync("public.pem","utf8")}]}, null, 2));' "staging-verifier-1" > keyring.json
 chown 10003:10000 private.pem && chmod 0400 private.pem
-chown 0:10000 keyring.json && chmod 0640 keyring.json
+# Must be root-owned (uid 0) and group-readable by GID 10000 (or world-readable 0444/0644 if uid:gid=0:0); parent dir must also be root-owned and not group/world writable (0750 0:10000 or 0755 0:0):
+chown 0:10000 keyring.json && chmod 0440 keyring.json
 rm -f public.pem
 ```
 
@@ -271,18 +273,27 @@ From the owner-supplied RabbitMQ Management UI screenshot (`4.4.1`):
   - Whether `max_message_size = 1048576` is configured in RabbitMQ config.
   - Firewall / Nginx rules isolating `15672` and `15692` (binding to `0.0.0.0` inside a container is normal for Docker networking, **but DevOps must ensure neither `15672` nor `15692` is published to untrusted or public interfaces**; restrict to trusted admin/monitoring networks).
 
-### 2. Expected Vhost, Accounts, and Minimum Permissions
+### 2. Canonical Staging Vhost, Accounts & Least-Privilege Permissions
 
-- **Vhost:** Defaults to `'/'` (`RABBITMQ_VHOST=/`, `POLICY_ATTESTATION_VHOST=/`), matching the trailing `/` of `AMQP_CONSUMER_URL`. If a non-default vhost is chosen later, set `RABBITMQ_VHOST`, `POLICY_ATTESTATION_VHOST`, and the `AMQP_*_URL` path identically.
+- **Historical integration URL reconciliation (unresolved external prerequisite):**
+  DevOps previously shared an earlier connection URL of the form:
+  `amqp://centeralize-admin-logs:<REDACTED>@rabbitmq:5672/centeralize-admin-logs`
+  (single shared username `centeralize-admin-logs`, named vhost `centeralize-admin-logs`).
+  1. **Single shared account is NOT supported:** A single shared `centeralize-admin-logs` AMQP user is **not** interchangeable with the application's five distinct least-privilege accounts below. `broker:policy:apply` / `policy-config.ts` strictly forbid reusing credentials between administrator, bootstrap, producer, consumer, and `policymaker` accounts, and `broker:bootstrap` enforces separate producer (`write: ^audit\.events$`) vs. consumer (`read: ^audit\.events$|^audit\.events\.ingest$`) permissions.
+  2. **Vhost matching contract (`<STAGING_VHOST>`):** In source code, `RABBITMQ_VHOST` (`broker/config.ts`, `policy-config.ts`) and `POLICY_ATTESTATION_VHOST` (`policy-attestation-runtime-config.ts`) default to `'/'`, whereas `AMQP_CONSUMER_URL` / `AMQP_PRODUCER_URL` encode the vhost in the URI path (`amqp://<user>:<SECRET>@<host>:5672/<url-encoded-vhost>`, where `/` or empty path means default vhost `/`). Every workload and operator CLI supports any valid named vhost (such as `/` or `centeralize-admin-logs`) **provided DevOps creates `<STAGING_VHOST>` beforehand** (`broker:bootstrap` does **not** create vhosts) and all five variables match `<STAGING_VHOST>`:
+     - `RABBITMQ_VHOST=<STAGING_VHOST>` (for `broker:bootstrap`, `broker:policy:apply`, `broker:policy:verify`)
+     - `POLICY_ATTESTATION_VHOST=<STAGING_VHOST>` (for `verifier:fingerprint`, `verifier`, and `consumer`)
+     - `AMQP_BOOTSTRAP_URL`, `AMQP_PRODUCER_URL`, `AMQP_CONSUMER_URL` path suffix `/<URL_VHOST_PATH>` matching `<STAGING_VHOST>`
+     - **Unresolved external prerequisite:** DevOps must confirm whether staging uses default vhost `/` or dedicated named vhost `centeralize-admin-logs` before running `broker:bootstrap`. The placeholder `<STAGING_VHOST>` is used below so no choice is silently assumed.
 - **Note on `bootstrap.ts` permission regexes:** `PRODUCER_PERMISSIONS` (`^audit\.events$`) and `CONSUMER_PERMISSIONS` (`^audit\.events$|^audit\.events\.ingest$`) match the default exchange/queue names (`audit.events`, `audit.events.ingest`). Keep defaults unless customizing `bootstrap.ts`.
 
-| Account | Example Name | Managed By | RabbitMQ Tags | Vhost Permissions (`configure` / `write` / `read`) | Purpose |
+| Account | Example Name | Provisioned By | RabbitMQ Tags | `<STAGING_VHOST>` Permissions (`configure` / `write` / `read`) | Purpose & Boundary |
 |---|---|---|---|---|---|
-| Bootstrap principal | `audit-bootstrap` | `broker:bootstrap` (`AMQP_BOOTSTRAP_URL`) | `administrator` | `.*` / `.*` / `.*` | Operator-only initial setup (`broker:bootstrap`); never used in runtime containers |
-| Policy manager | `audit-policy-manager` | `broker:bootstrap` (`RABBITMQ_POLICY_MANAGER_USER`) | `policymaker` | `^$` / `""` / `""` | Operator-only `broker:policy:apply` / `verify`; must not share creds with admin or runtime |
-| Producer (per pilot product) | `audit-example-admin-staging` | `broker:bootstrap` (`AMQP_PRODUCER_USER`) | `""` (none) | `""` / `^audit\.events$` / `""` | Publishes `userId`-validated events to `audit.events` |
-| Consumer runtime | `audit-consumer-staging` | `broker:bootstrap` (`AMQP_CONSUMER_USER`) | `""` (none) | `""` / `""` / `^audit\.events$\|^audit\.events\.ingest$` | Consumes `audit.events.ingest` only |
-| Verifier probe *(external!)* | `audit-policy-verifier` | **Provisioned externally by DevOps** | `monitoring` *(least-privilege read-only)* | `""` / `""` / `.*` (vhost read) | Runs read-only Management API `GET` checks (`policy-verifier.ts`); **not created by `broker:bootstrap`** |
+| Bootstrap principal | `audit-bootstrap` | `broker:bootstrap` (`AMQP_BOOTSTRAP_URL`, must equal `audit-bootstrap`) | `administrator` | `.*` / `.*` / `.*` | Operator-only initial setup (`broker:bootstrap`); never in runtime containers |
+| Policy manager | `audit-policy-manager` *(via `RABBITMQ_POLICY_MANAGER_USER`)* | `broker:bootstrap` | `policymaker` *(never `administrator`)* | `^$` / `""` / `""` | Operator-only `broker:policy:apply` / `verify`: allowed to `PUT /api/policies/...`, HTTP `401` on `PUT /api/queues/...` |
+| Producer (per pilot product) | `audit-example-admin-staging` *(via `AMQP_PRODUCER_USER`)* | `broker:bootstrap` | `""` (none) | `""` / `^audit\.events$` / `""` | Publishes `userId`-validated events to `audit.events` |
+| Consumer runtime | `audit-consumer-staging` *(via `AMQP_CONSUMER_USER`)* | `broker:bootstrap` | `""` (none) | `""` / `""` / `^audit\.events$\|^audit\.events\.ingest$` | Consumes `audit.events.ingest` only |
+| Verifier probe *(external!)* | `audit-policy-verifier` *(via `POLICY_ATTESTATION_MANAGEMENT_USER`)* | **Created externally by DevOps** *(NOT created by `broker:bootstrap`)* | **`monitoring`** *(least-privilege HTTP read-only)* | **`^$` / `^$` / `^$`** *(explicit zero-AMQP-access vhost record)* | Runs the 4 Management HTTP `GET` checks (`policy-verifier.ts`): HTTP `200` on `/api/policies/*`, `/api/operator-policies/*`, `/api/queues/*`; HTTP `401` on policy writes & `/api/queues/.../get`; zero AMQP read/write/configure (`^$`). *Note: omitting the vhost permission entry causes HTTP `404` on those vhost endpoints in RabbitMQ `4.4.1`.* |
 
 ### 3. Exact Verifier Management HTTP Calls
 
@@ -321,24 +332,34 @@ Derived from `apps/api/src/broker/policy-verifier-probe.ts` & `policy-service.ts
   - `DEPLOYMENT_ENVIRONMENT=production`: strictly requires an **odd integer `>= 3`** (`env.validation.ts` and `bootstrap.ts` both refuse `1` or even sizes).
 - Official RabbitMQ references: [Quorum Queues & Dead-Lettering](https://www.rabbitmq.com/docs/quorum-queues), [Feature Flags](https://www.rabbitmq.com/docs/feature-flags), [Management HTTP API & Permissions](https://www.rabbitmq.com/docs/management).
 
-### 6. Bootstrap & Policy Commands (Run from Operator Host/Shell with Broker Access)
+### 6. Bootstrap & Policy Commands (DevOps Broker Host vs. Operator Repo Shell)
+
+Ensure `.env.operator` (`chmod 600`) defines `RABBITMQ_VHOST=<STAGING_VHOST>`, `POLICY_ATTESTATION_VHOST=<STAGING_VHOST>`, and all `AMQP_*` URLs pointing to `<URL_VHOST_PATH>` (never pass passwords inline in command arguments):
 
 ```bash
-# 1. Verify stream_queue feature flag and max_message_size on target RabbitMQ (read-only):
+# === [Step A — Run ON the RabbitMQ host/container by DevOps] ===
+# 1. Verify stream_queue feature flag and max_message_size (read-only; do NOT enable flags blindly):
 rabbitmqctl list_feature_flags --formatter json
 rabbitmq-diagnostics -q environment | grep max_message_size
 
-# 2. Provision accounts (audit-bootstrap, policy-manager, pilot producer, consumer) and quorum topology:
-NODE_ENV=production DEPLOYMENT_ENVIRONMENT=staging \
-pnpm -C apps/api broker:bootstrap
+# 2. If <STAGING_VHOST> is non-default (e.g. "centeralize-admin-logs"), create it and grant admin access first:
+rabbitmqctl add_vhost "<STAGING_VHOST>"
+rabbitmqctl set_permissions -p "<STAGING_VHOST>" "<RABBITMQ_DEFAULT_USER>" ".*" ".*" ".*"
 
-# 3. Provision external read-only verifier user (`audit-policy-verifier`, tag `monitoring`, vhost read `.*`) on RabbitMQ.
+# 3. Create the 5th external read-only verifier user (`monitoring` tag, deny-all `^$`/`^$`/`^$` AMQP perms):
+rabbitmqctl add_user "audit-policy-verifier"   # prompts safely or use RabbitMQ HTTP API from secret store
+rabbitmqctl set_user_tags "audit-policy-verifier" monitoring
+rabbitmqctl set_permissions -p "<STAGING_VHOST>" "audit-policy-verifier" "^$" "^$" "^$"
 
-# 4. Apply and verify delayed-retry policy (`init` for new setup; `existing` + RABBITMQ_POLICY_APPROVAL_REFERENCE for shared vhost):
+# === [Step B — Run FROM the application repo / operator workstation against internal Management HTTP API] ===
+# 4. Provision the 4 app-managed accounts (audit-bootstrap, policy-manager [policymaker], producer, consumer) and quorum topology:
+NODE_ENV=production DEPLOYMENT_ENVIRONMENT=staging pnpm -C apps/api broker:bootstrap
+
+# 5. Apply and verify delayed-retry policy (`init` for new vhost; `existing` + RABBITMQ_POLICY_APPROVAL_REFERENCE for shared vhost):
 pnpm -C apps/api broker:policy:apply init
 pnpm -C apps/api broker:policy:verify
 
-# 5. Compute expected binding + 64-hex policy fingerprint (copy into verifier.env & consumer.env):
+# 6. Compute expected binding + 64-hex policy fingerprint (copy output into verifier.env & consumer.env):
 pnpm -C apps/api verifier:fingerprint
 ```
 
@@ -355,18 +376,26 @@ Detailed operational reference: [`docs/deployment/database-migrations.md`](docs/
 2. **PostgreSQL 17+ `transaction_timeout` requirement:** `db:bootstrap` sets `ALTER ROLE audit_app SET transaction_timeout = '<INGEST_TRANSACTION_TIMEOUT_MS>ms'`. Both `api` and `consumer` verify `SHOW transaction_timeout` at startup and fail closed if `0`, unset, or `>= INGEST_VISIBILITY_LAG_SECONDS * 1000`.
 3. **Never** run migrations in `api` or `consumer` startup. Execute one-shot in strict order:
    1. **Verify backup/snapshot** (`T7`/`R-03`).
-   2. **Inspect migration status:**
-      `DATABASE_MIGRATION_URL="postgresql://audit_migrator:<SECRET>@<DB_HOST>:5432/audit_logs?schema=public" pnpm -C apps/api db:status`
-   3. **Run idempotent role bootstrap (new DB or timeout update only):**
-      `NODE_ENV=production DB_BOOTSTRAP_CREATEDB=false INGEST_TRANSACTION_TIMEOUT_MS=25000 DATABASE_BOOTSTRAP_URL="..." DATABASE_MIGRATION_URL="..." DATABASE_URL="..." pnpm -C apps/api db:bootstrap`
-   4. **Run one-shot migration job:**
+   2. **Load operator credentials safely from `chmod 600` env files** (never pass DB URLs or passwords inline in CLI history/`ps` args):
+      ```bash
+      set -a && source ./migrate.env && set +a   # provides DATABASE_MIGRATION_URL
+      pnpm -C apps/api db:status
+      ```
+   3. **Run idempotent role bootstrap (new DB or `INGEST_TRANSACTION_TIMEOUT_MS` update only):**
+      ```bash
+      # Operator env file supplies DATABASE_BOOTSTRAP_URL, DATABASE_MIGRATION_URL, DATABASE_URL:
+      set -a && source ./.env.operator && source ./migrate.env && source ./api.env && set +a
+      NODE_ENV=production DB_BOOTSTRAP_CREATEDB=false INGEST_TRANSACTION_TIMEOUT_MS=25000 \
+      pnpm -C apps/api db:bootstrap
+      ```
+   4. **Run one-shot migration job (`centeralize-admin-logs-migrate` receives ONLY `migrate.env` / `DATABASE_MIGRATION_URL`):**
       ```bash
       docker compose -f docker-compose.production.yml --profile migrate run --rm centeralize-admin-logs-migrate
       ```
       *(Runs `working_dir: /app/apps/api`, `command: ["./node_modules/.bin/prisma", "migrate", "deploy"]` under UID `10001` with `read_only: true`.)*
    5. **Verify post-migration state (as `audit_migrator` / `audit_app`):**
-      - `db:status` reports all 3 migrations (`20261207120000_init`, `20261207193000_add_batch_query_index`, `20261208010000_add_batch_null_check`) applied.
-      - Drift check (`cd apps/api && DATABASE_MIGRATION_URL="..." pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`) prints `-- This is an empty migration.`.
+      - `pnpm -C apps/api db:status` (with `migrate.env` sourced) reports all 3 migrations (`20261207120000_init`, `20261207193000_add_batch_query_index`, `20261208010000_add_batch_null_check`) applied.
+      - Drift check (`(cd apps/api && pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script)` with `migrate.env` sourced) prints `-- This is an empty migration.`.
       - As `audit_app`, `SHOW transaction_timeout;` matches `< INGEST_VISIBILITY_LAG_SECONDS * 1000` (e.g. `25s`).
 
 ---
@@ -399,7 +428,7 @@ Derived verbatim from `apps/console/src/auth/` (`keycloak-options.ts`, `AuthCont
 ### 1. Build All Four Production Images (Consistent `$COMMIT_SHA` Tag)
 
 ```bash
-export COMMIT_SHA="$(git rev-parse --short HEAD)"
+export COMMIT_SHA="$(git rev-parse HEAD)"   # Full 40-char Git commit SHA shared across all 4 images
 export REGISTRY_PREFIX="<registry-host>/<group>/centeralize-admin-logs"
 
 docker build --target api      -f apps/api/Dockerfile.production     -t "${REGISTRY_PREFIX}/audit-api:${COMMIT_SHA}" .
@@ -417,13 +446,15 @@ docker build -f apps/console/Dockerfile.production \
 
 ### 2. GitLab CI & DevOps Compose Integration
 
-- `.gitlab-ci.yml` includes `platform/deploy-templates` at `ref: main` (`/deployments/centeralize-admin-logs.yml`) and verifies all 4 targets in `image-build` (`:ci`). **Action for DevOps:** pin `platform/deploy-templates` `ref` to an immutable Git commit SHA or release tag (currently moving `main`) and add push/deploy stages matching the 4 image targets + `$COMMIT_SHA`.
-- Root [`docker-compose.production.yml`](docker-compose.production.yml) is the complete 5-service contract (`migrate` profile + `verifier`, `api`, `consumer`, `console` on external `audit_network`). DevOps keeps ownership of `audit_network`, Nginx/TLS, secrets injection, and any environment-specific variable substitution without weakening `cap_drop: [ALL]`, `read_only: true`, `no-new-privileges:true`, zero host-published ports, or verifier/consumer isolation.
+- `.gitlab-ci.yml` still includes `platform/deploy-templates` at moving **`ref: main`** (`/deployments/centeralize-admin-logs.yml`) and its `image-build` job currently **only builds** the four targets to ephemeral `:ci` tags (`audit-*-prod:ci` — it does **not** push/publish them to a container registry). **Action for DevOps:** pin `platform/deploy-templates` `ref` to an immutable commit SHA or release tag and add registry push/deploy wiring using all four image targets + full `$COMMIT_SHA`.
+- Root [`docker-compose.production.yml`](docker-compose.production.yml) is the complete 5-service contract (`migrate` profile + `verifier`, `api`, `consumer`, `console` on external `audit_network`). All 5 services enforce `cap_drop: [ALL]`, `read_only: true`, `no-new-privileges:true`, zero host-published ports, explicit `env_file` (`required: false`) mappings, and required host-file mounts (`AUDIT_READ_POLICY_HOST_PATH` on `api`, `PRODUCER_REGISTRY_HOST_PATH` on `consumer`, `AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH` on `verifier`, and `AUDIT_PUBLIC_KEYRING_HOST_PATH` on `verifier` + `consumer`). DevOps keeps ownership of `audit_network`, Nginx/TLS, secrets injection, and environment-specific variable overrides without weakening any security control.
 
 ### 3. Validate Compose & Initialize Pre-Start Volume State
 
+> **One-time fail-closed initializers (NOT idempotent no-ops):** Both `sequence:init --confirm` and `consumer:state:init --confirm` refuse to reset or overwrite an existing state file and **exit non-zero** if rerun after initialization. Only run them once when provisioning fresh `audit-policy-verifier` / `audit-policy-consumer` volumes.
+
 ```bash
-# 1. Validate Compose interpolation (does not print secrets unless requested):
+# 1. Validate Compose interpolation (does not print secrets):
 docker compose --profile migrate -f docker-compose.production.yml config --quiet
 
 # 2. Initialize durable verifier sequence (one-time per fresh verifier volume):
@@ -495,7 +526,7 @@ Execute all **13** smoke checks on staging **while `AUDIT_MIRROR_ENABLED=false`*
 
 - **Per-workload credential isolation:**
   - `migrate`: receives `DATABASE_MIGRATION_URL` (`audit_migrator`) only.
-  - `verifier`: **only** container holding `/var/lib/audit/verifier/private.pem:ro` (`0400`, UID `10003`) and `POLICY_ATTESTATION_MANAGEMENT_USER/_PASSWORD` (`monitoring`). Never exposed on Nginx.
+  - `verifier`: **only** container holding `/var/lib/audit/verifier/private.pem:ro` (`0400`, UID `10003`) and `POLICY_ATTESTATION_MANAGEMENT_USER/_PASSWORD` (`monitoring`, `^$`/`^$`/`^$` AMQP perms). Never exposed on Nginx.
   - `consumer`: receives `DATABASE_URL` (`audit_app`), `AMQP_CONSUMER_URL`, `PRODUCER_REGISTRY_FILE`, and read-only `/var/lib/audit/attestations:ro` + `/var/lib/audit/keys/keyring.json:ro`. Strips any accidentally injected operator/verifier env vars at startup (`stripConsumerOperatorEnvironment`).
   - `api`: receives `DATABASE_URL` (`audit_app`), `KEYCLOAK_*`, `AUDIT_CURSOR_HMAC_KEY`, and `/etc/audit/read-policy.json:ro`. Has **no** RabbitMQ credentials, **no** verifier signing key, **no** migration/DDL privileges.
   - `console`: has **zero** DB/AMQP/HMAC/signing credentials; reads only public static SPA + `API_UPSTREAM`/`KEYCLOAK_ORIGIN`.
@@ -510,11 +541,11 @@ Execute all **13** smoke checks on staging **while `AUDIT_MIRROR_ENABLED=false`*
 ### Role-Separated Handoff Checklist
 
 - **DevOps:**
-  - [ ] Pin `platform/deploy-templates` ref in `.gitlab-ci.yml` to an immutable SHA/tag and wire 4-image build/push pipeline.
+  - [ ] Pin `platform/deploy-templates` ref in `.gitlab-ci.yml` to an immutable SHA/tag and wire 4-image registry push/deploy pipeline (full `COMMIT_SHA`).
+  - [ ] Confirm staging RabbitMQ `<STAGING_VHOST>` (`/` vs. `centeralize-admin-logs`), create `<STAGING_VHOST>` if non-default, verify `stream_queue` enabled & `max_message_size = 1048576`, provision external `audit-policy-verifier` (`monitoring` tag + `^$`/`^$`/`^$`), run `broker:bootstrap`, `broker:policy:apply init`, and `verifier:fingerprint`.
   - [ ] Provision external `audit_network`, Nginx/TLS vhosts (`audit.example.com`, `api.audit.example.com`), firewall blocking public `15672`/`15692`/`3101`/`3102`/`/metrics`.
-  - [ ] Provision PostgreSQL 17+ (`db:bootstrap`, verified backup policy `T7`, `migrate.env`).
-  - [ ] Provision RabbitMQ `4.4.1` (`stream_queue` enabled, `max_message_size = 1048576`, `broker:bootstrap`, `broker:policy:apply init`, external read-only `audit-policy-verifier` user, `verifier:fingerprint`).
-  - [ ] Provision staging Ed25519 key (`private.pem` `0400` UID `10003`, `keyring.json`), `verifier:sequence:init`, `consumer:state:init`, and isolated `*.env` files.
+  - [ ] Provision PostgreSQL 17+ (`db:bootstrap`, verified backup policy `T7`, `migrate.env` with `DATABASE_MIGRATION_URL`).
+  - [ ] Provision staging Ed25519 key (`private.pem` `0400` `10003:10000`, root-owned `keyring.json` `0:10000` `0440`/`0640` inside `0750` `0:10000` dir), one-time `verifier:sequence:init`, `consumer:state:init`, and isolated `*.env` files.
 - **Application Owner:**
   - [ ] Approve final candidate commit on `master` and staging merge/deployment timing.
   - [ ] Record staging `POLICY_ATTESTATION_T14_DECISION_REFERENCE` and name the staging key custodian.
@@ -531,7 +562,7 @@ Execute all **13** smoke checks on staging **while `AUDIT_MIRROR_ENABLED=false`*
 
 1. **Commit and approve** final Phase 2 release candidate commit (`AUDIT-REF`).
 2. **Confirm staging secrets & config** (`migrate.env`, `api.env`, `consumer.env`, `verifier.env`, `console.env`, `/etc/audit/read-policy.json`, `/etc/audit/producer-registry.json`, staging Ed25519 keypair + `keyring.json`, `T14` staging reference).
-3. **Confirm RabbitMQ** `4.4.1`, `'/'` vhost, 5 accounts + permissions, `stream_queue` enabled, `max_message_size=1048576`, quorum queues + delayed-retry policy, and `verifier:fingerprint`.
+3. **Confirm RabbitMQ** `4.4.1`, agreed `<STAGING_VHOST>` (`/` vs `centeralize-admin-logs`), 5 least-privilege accounts (`audit-policy-verifier` `monitoring` + `^$`/`^$`/`^$`), `stream_queue` enabled, `max_message_size=1048576`, quorum queues + delayed-retry policy, and `verifier:fingerprint`.
 4. **Confirm Keycloak** realm, SPA client, Web Origins, redirect URIs, audience mapper, and scoped reader role on `auth.example.com`.
 5. **Confirm PostgreSQL** pre-migration backup/snapshot, `db:bootstrap`, `audit_migrator` vs `audit_app` roles, and `transaction_timeout`.
 6. **Deploy migration job** (`docker compose -f docker-compose.production.yml --profile migrate run --rm centeralize-admin-logs-migrate`) & verify `db:status` + zero schema drift.

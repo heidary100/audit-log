@@ -153,13 +153,48 @@ describe('access contract', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('accepts an operator/root-owned read-only keyring parent and file', async () => {
+  it('accepts an operator/root-owned read-only keyring parent and file in distinct-uid mode', async () => {
     const filesystem = validFilesystem()
       .add(keyringParent, { kind: 'dir', mode: 0o750, uid: 0 })
-      .add(publicKeyringPath, { kind: 'file', mode: 0o444, uid: 0 });
+      .add(publicKeyringPath, { kind: 'file', mode: 0o640, uid: 0 });
     await expect(
       assertPolicyAttestationAccess(consumerConfig(), filesystem),
     ).resolves.toBeUndefined();
+  });
+
+  it('rejects consumer- or verifier-owned keyring parent/file and owner-only modes in distinct-uid mode', async () => {
+    await expectAccessCode(
+      () =>
+        assertPolicyAttestationAccess(
+          consumerConfig(),
+          validFilesystem().add(keyringParent, { kind: 'dir', mode: 0o755, uid: CONSUMER_UID }),
+        ),
+      'DIRECTORY_OWNER',
+    );
+    await expectAccessCode(
+      () =>
+        assertPolicyAttestationAccess(
+          consumerConfig(),
+          validFilesystem().add(publicKeyringPath, { kind: 'file', mode: 0o640, uid: CONSUMER_UID }),
+        ),
+      'FILE_OWNER',
+    );
+    await expectAccessCode(
+      () =>
+        assertPolicyAttestationAccess(
+          consumerConfig(),
+          validFilesystem().add(publicKeyringPath, { kind: 'file', mode: 0o640, uid: VERIFIER_UID }),
+        ),
+      'FILE_OWNER',
+    );
+    await expectAccessCode(
+      () =>
+        assertPolicyAttestationAccess(
+          consumerConfig(),
+          validFilesystem().add(publicKeyringPath, { kind: 'file', mode: 0o600, uid: 0 }),
+        ),
+      'FILE_MODE',
+    );
   });
 
   it('refuses the same-uid development mode in production', async () => {
@@ -675,6 +710,52 @@ describe('access contract with the real filesystem', () => {
     await expectAccessCode(
       () => assertPolicyAttestationAccess(consumerConfigValue),
       'DIRECTORY_MODE',
+    );
+  });
+
+  it('allows root-owned and rejects unrelated keyring owners in same-uid development mode', async () => {
+    const sameUidConfig: PolicyAttestationConsumerConfig = {
+      ...consumerConfig(),
+      identity: {
+        isolation: 'same-uid-development',
+        sameUid: true,
+        verifierUid: CONSUMER_UID,
+        consumerUid: CONSUMER_UID,
+      },
+    };
+    const sameUidValidFs = () =>
+      validFilesystem().add(attestationDirectory, {
+        kind: 'dir',
+        mode: 0o2750,
+        uid: CONSUMER_UID,
+      });
+    await expect(
+      assertPolicyAttestationAccess(sameUidConfig, sameUidValidFs()),
+    ).resolves.toBeUndefined();
+
+    await expectAccessCode(
+      () =>
+        assertPolicyAttestationAccess(
+          sameUidConfig,
+          sameUidValidFs().add(keyringParent, {
+            kind: 'dir',
+            mode: 0o755,
+            uid: 999,
+          }),
+        ),
+      'DIRECTORY_OWNER',
+    );
+    await expectAccessCode(
+      () =>
+        assertPolicyAttestationAccess(
+          sameUidConfig,
+          sameUidValidFs().add(publicKeyringPath, {
+            kind: 'file',
+            mode: 0o640,
+            uid: 999,
+          }),
+        ),
+      'FILE_OWNER',
     );
   });
 });

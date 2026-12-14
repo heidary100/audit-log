@@ -71,9 +71,9 @@ substitute for the owner decision.
 | `/var/lib/audit/attestations` | verifier `10003:10000` | `2750` | verifier writes; consumer group-reads |
 | `/var/lib/audit/consumer` | consumer `10002:10000` | `0700` | `lastAcceptedSequence` (`0600` file) |
 | `/var/lib/audit/verifier` | verifier `10003:10000` | `0700` | durable sequence + exclusive lock |
-| `/var/lib/audit/keys` | root:root | `0755` | operator-mounted public keyring |
+| `/var/lib/audit/keys` | root:root (`0:0`) or `0:10000` | `0755` / `0750` | operator-mounted public keyring parent (must not be group/world writable) |
 | `/var/lib/audit/verifier/private.pem` | verifier `10003:10000` | `0400`/`0600` | Ed25519 private key (verifier-only parent) |
-| `/var/lib/audit/keys/keyring.json` | root or consumer (`0` or `10002`) | `0644`/`0640` | public keyring; consumer-readable, never consumer-writable |
+| `/var/lib/audit/keys/keyring.json` | root (`0:10000` or `0:0`) | `0640`/`0440`/`0644`/`0444` | public keyring; root-owned in distinct-UID mode (UID `10002`/`10003` and `0400`/`0600` refused); mounted `:ro` |
 
 An operator-provisioned mount must preserve these owners/modes. Startup fails
 closed on any mismatch. Distinct UIDs are mandatory in production; same-uid mode

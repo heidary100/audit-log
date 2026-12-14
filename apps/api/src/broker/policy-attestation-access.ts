@@ -152,11 +152,12 @@ async function assertRegularFile(
   return info;
 }
 
-/** The keyring parent is operator-owned and read-only for the consumer. */
+/** The keyring parent is root-owned (or same-uid in dev) and read-only for the consumer. */
 async function assertKeyringParent(
   filesystem: PolicyAttestationAccessFilesystem,
   path: string,
   consumerUid: number,
+  sameUid: boolean,
 ): Promise<void> {
   const info = await lstatOrNull(filesystem, path);
   if (info === null) {
@@ -186,7 +187,8 @@ async function assertKeyringParent(
       'public keyring parent must not be group or world writable',
     );
   }
-  if (info.uid !== consumerUid && info.uid !== 0) {
+  const ownerAllowed = sameUid ? info.uid === consumerUid || info.uid === 0 : info.uid === 0;
+  if (!ownerAllowed) {
     return accessError(
       'DIRECTORY_OWNER',
       'public keyring parent owner does not match the configured identity',
@@ -228,14 +230,21 @@ export async function assertPolicyAttestationAccess(
     filesystem,
     dirname(config.publicKeyringPath),
     config.identity.consumerUid,
+    config.identity.sameUid,
   );
+  const allowedKeyringModes = config.identity.sameUid
+    ? [0o400, 0o440, 0o444, 0o600, 0o640, 0o644]
+    : [0o440, 0o444, 0o640, 0o644];
   const keyring = await assertRegularFile(
     filesystem,
     config.publicKeyringPath,
-    [0o400, 0o440, 0o444, 0o600, 0o640, 0o644],
+    allowedKeyringModes,
     'public keyring',
   );
-  if (keyring.uid !== config.identity.consumerUid && keyring.uid !== 0) {
+  const keyringOwnerAllowed = config.identity.sameUid
+    ? keyring.uid === config.identity.consumerUid || keyring.uid === 0
+    : keyring.uid === 0;
+  if (!keyringOwnerAllowed) {
     return accessError(
       'FILE_OWNER',
       'public keyring owner does not match the configured identity',
