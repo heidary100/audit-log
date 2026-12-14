@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { resolve } from 'node:path';
-import { validateEnv } from './config/env.validation.js';
+import { validateApiEnv } from './config/env.validation.js';
 import { resolveApplicationRoot } from './config/paths.js';
 import { HealthModule } from './health/health.module.js';
 import { HttpModule } from './http/http.module.js';
@@ -21,7 +21,7 @@ import { QueryModule } from './query/query.module.js';
         resolveApplicationRoot({ startDirectory: process.cwd() }),
         '.env',
       ),
-      validate: validateEnv,
+      validate: validateApiEnv,
       cache: true,
     }),
     PrismaModule,

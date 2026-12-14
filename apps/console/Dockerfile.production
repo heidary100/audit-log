@@ -1,7 +1,7 @@
 # Production image for the Admin Audit Logging read-only web console.
 #
-# Additive: apps/console/Dockerfile remains the development image and
-# infra/docker-compose.yml is unchanged (DevOps-owned). The runtime image
+# Additive: apps/console/Dockerfile remains the development image; production/staging
+# deployment wiring lives in docker-compose.production.yml. The runtime image
 # contains only the static build and the dependency-free server; it has no
 # Vite, no dev server and no frontend secrets.
 #

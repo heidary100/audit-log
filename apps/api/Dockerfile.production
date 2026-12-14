@@ -12,7 +12,8 @@
 # non-secret, throwaway build placeholder scoped to one RUN instruction.
 FROM public.ecr.aws/docker/library/node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS base
 
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    COREPACK_HOME=/usr/local/share/corepack
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -22,6 +23,7 @@ RUN apt-get update \
 
 RUN corepack enable \
     && corepack prepare pnpm@12.17.0 --activate \
+    && chmod -R a+rX /usr/local/share/corepack \
     && pnpm --version
 
 WORKDIR /app

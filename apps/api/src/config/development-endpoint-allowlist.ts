@@ -38,7 +38,7 @@ const COMPOSE_JWKS_PATH = '/realms/audit-dev/protocol/openid-connect/certs';
 
 export interface DevelopmentEndpointInput {
   readonly DATABASE_URL: string;
-  readonly AMQP_CONSUMER_URL: string;
+  readonly AMQP_CONSUMER_URL?: string | undefined;
   readonly KEYCLOAK_JWKS_URI: string | undefined;
 }
 
@@ -288,21 +288,23 @@ export function assertApprovedDevelopmentEndpoints(
     );
   }
 
-  const broker = isComposeBroker(input.AMQP_CONSUMER_URL)
-    ? 'compose'
-    : isHostBroker(input.AMQP_CONSUMER_URL)
-      ? 'host'
-      : undefined;
-  if (broker === undefined) {
-    throw new Error(
-      'Invalid environment: AUDIT_READ_SCOPE=global requires a loopback broker host or the approved Compose endpoint',
-    );
-  }
+  if (input.AMQP_CONSUMER_URL !== undefined) {
+    const broker = isComposeBroker(input.AMQP_CONSUMER_URL)
+      ? 'compose'
+      : isHostBroker(input.AMQP_CONSUMER_URL)
+        ? 'host'
+        : undefined;
+    if (broker === undefined) {
+      throw new Error(
+        'Invalid environment: AUDIT_READ_SCOPE=global requires a loopback broker host or the approved Compose endpoint',
+      );
+    }
 
-  if (database !== broker) {
-    throw new Error(
-      'Invalid environment: AUDIT_READ_SCOPE=global requires one consistent development endpoint profile',
-    );
+    if (database !== broker) {
+      throw new Error(
+        'Invalid environment: AUDIT_READ_SCOPE=global requires one consistent development endpoint profile',
+      );
+    }
   }
 
   const jwksUri = input.KEYCLOAK_JWKS_URI;
@@ -331,7 +333,7 @@ export function isExactInternalComposeJwksUri(raw: string): boolean {
 export interface ComposeJwksAssertionInput {
   readonly NODE_ENV: string;
   readonly DATABASE_URL: string;
-  readonly AMQP_CONSUMER_URL: string;
+  readonly AMQP_CONSUMER_URL?: string | undefined;
   readonly KEYCLOAK_JWKS_URI: string | undefined;
 }
 
@@ -349,7 +351,9 @@ export function assertComposeJwksConfigured(input: ComposeJwksAssertionInput): v
   if (input.NODE_ENV !== 'development') {
     return;
   }
-  if (!isComposeDatabase(input.DATABASE_URL) && !isComposeBroker(input.AMQP_CONSUMER_URL)) {
+  const composeBroker =
+    input.AMQP_CONSUMER_URL !== undefined && isComposeBroker(input.AMQP_CONSUMER_URL);
+  if (!isComposeDatabase(input.DATABASE_URL) && !composeBroker) {
     return;
   }
 

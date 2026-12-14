@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import {
   assertM2ProductionGuards,
   RUNTIME_OPERATOR_ONLY_KEYS,
+  validateApiEnv,
+  validateConsumerEnv,
   validateEnv,
   type AppEnv,
 } from './env.validation.js';
@@ -1033,5 +1035,128 @@ describe('Compose runtime JWKS startup assertion (task 5.2)', () => {
   it('does not apply the Compose assertion outside NODE_ENV=development', () => {
     const env = validateEnv({ ...composeRuntimeConfig(), NODE_ENV: 'test' });
     expect(env.KEYCLOAK_JWKS_URI).toBeUndefined();
+  });
+});
+
+describe('workload-specific env validators (validateApiEnv / validateConsumerEnv)', () => {
+  it('validates an API-only environment without broker or consumer-only settings', () => {
+    const apiDev = validateApiEnv({
+      NODE_ENV: 'development',
+      DATABASE_URL: 'postgresql://audit_app:p@127.0.0.1:5433/audit_logs',
+      AUDIT_CURSOR_HMAC_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      AUDIT_CURSOR_ACTIVE_KEY_ID: 'test-key-1',
+    });
+    expect(apiDev.HOST).toBe('127.0.0.1');
+    expect('AMQP_CONSUMER_URL' in apiDev).toBe(false);
+
+    const apiDevWithoutAmqp = validateApiEnv({
+      NODE_ENV: 'development',
+      DATABASE_URL: 'postgresql://audit_app:p@127.0.0.1:5433/audit_logs',
+      AUDIT_CURSOR_HMAC_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      AUDIT_CURSOR_ACTIVE_KEY_ID: 'test-key-1',
+      AUDIT_READ_SCOPE: 'global',
+      AUDIT_SYNTHETIC_DATA_ONLY: 'true',
+      KEYCLOAK_ISSUER_URL: 'http://127.0.0.1:8180/realms/audit-dev',
+    });
+    expect(apiDevWithoutAmqp.AUDIT_READ_SCOPE).toBe('global');
+
+    const apiDevWithGlobalAndAmqp = validateApiEnv({
+      NODE_ENV: 'development',
+      DATABASE_URL: 'postgresql://audit_app:p@127.0.0.1:5433/audit_logs',
+      AMQP_CONSUMER_URL: 'amqp://audit-consumer-dev:p@127.0.0.1:5672',
+      AUDIT_CURSOR_HMAC_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      AUDIT_CURSOR_ACTIVE_KEY_ID: 'test-key-1',
+      AUDIT_READ_SCOPE: 'global',
+      AUDIT_SYNTHETIC_DATA_ONLY: 'true',
+      KEYCLOAK_ISSUER_URL: 'http://127.0.0.1:8180/realms/audit-dev',
+    });
+    expect(apiDevWithGlobalAndAmqp.AUDIT_READ_SCOPE).toBe('global');
+
+    const apiStaging = validateApiEnv({
+      NODE_ENV: 'production',
+      DEPLOYMENT_ENVIRONMENT: 'staging',
+      DATABASE_URL: 'postgresql://audit_app:p@db.ops.internal:5432/audit_logs',
+      KEYCLOAK_ISSUER_URL: 'https://sso.ops.internal/realms/staging',
+      KEYCLOAK_CLIENT_ID: 'audit-console-staging',
+      KEYCLOAK_AUDIENCE: 'audit-api-staging',
+      KEYCLOAK_ROLE_SOURCE: 'realm',
+      KEYCLOAK_AUDIT_READ_ROLE: 'audit.pilot.read',
+      KEYCLOAK_TOKEN_TYPE: 'Bearer',
+      KEYCLOAK_HTTP_TIMEOUT_MS: '5000',
+      KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS: '300',
+      KEYCLOAK_CLOCK_TOLERANCE_SECONDS: '10',
+      KEYCLOAK_ALLOWED_ALGORITHMS: 'RS256',
+      AUDIT_READ_SCOPE: 'scoped',
+      AUDIT_READ_POLICY_FILE: '/etc/audit/read-policy.json',
+      AUDIT_CURSOR_HMAC_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      AUDIT_CURSOR_ACTIVE_KEY_ID: 'staging-key-1',
+      AUDIT_CURSOR_TTL_SECONDS: '900',
+      QUERY_RATE_LIMIT_WINDOW_SECONDS: '60',
+      QUERY_RATE_LIMIT_MAX_REQUESTS: '120',
+      QUERY_RATE_LIMIT_MAX_KEYS: '10000',
+      BATCH_STALE_AFTER_SECONDS: '3600',
+      INGEST_VISIBILITY_LAG_SECONDS: '30',
+      INGEST_TRANSACTION_TIMEOUT_MS: '25000',
+    });
+    expect(apiStaging.DEPLOYMENT_ENVIRONMENT).toBe('staging');
+    expect('AMQP_CONSUMER_URL' in apiStaging).toBe(false);
+
+    expect(() =>
+      validateApiEnv({
+        ...productionConfig(),
+        DB_BOOTSTRAP_CREATEDB: 'true',
+      }),
+    ).toThrow(/development CREATEDB bootstrap privilege is refused/);
+  });
+
+  it('validates a Consumer-only environment without OIDC, cursor, or query settings', () => {
+    const consumerDev = validateConsumerEnv({
+      NODE_ENV: 'development',
+      DATABASE_URL: 'postgresql://audit_app:p@127.0.0.1:5433/audit_logs',
+      AMQP_CONSUMER_URL: 'amqp://audit-consumer-dev:p@127.0.0.1:5672',
+      RABBITMQ_MAX_MESSAGE_SIZE: '1048576',
+    });
+    expect(consumerDev.AMQP_CONSUMER_USER).toBe('audit-consumer-dev');
+    expect('AUDIT_CURSOR_HMAC_KEY' in consumerDev).toBe(false);
+
+    const consumerStaging = validateConsumerEnv({
+      NODE_ENV: 'production',
+      DEPLOYMENT_ENVIRONMENT: 'staging',
+      DATABASE_URL: 'postgresql://audit_app:p@db.ops.internal:5432/audit_logs',
+      AMQP_CONSUMER_USER: 'audit-consumer-staging',
+      AMQP_CONSUMER_URL: 'amqps://audit-consumer-staging:p@broker.ops.internal:5671',
+      RABBITMQ_QUORUM_GROUP_SIZE: '1',
+      RABBITMQ_MAX_LENGTH: '100000',
+      RABBITMQ_MAX_LENGTH_BYTES: '104857600',
+      RABBITMQ_MAX_MESSAGE_SIZE: '1048576',
+      PRODUCER_REGISTRY_FILE: '/etc/audit/producer-registry.json',
+      REJECTION_STORE_MAX_ROWS: '1000',
+      REJECTION_STORE_MAX_BYTES: '67108864',
+      REJECTION_STORE_WRITE_RATE_PER_SECOND: '20',
+      INGEST_VISIBILITY_LAG_SECONDS: '30',
+      INGEST_TRANSACTION_TIMEOUT_MS: '25000',
+    });
+    expect(consumerStaging.DEPLOYMENT_ENVIRONMENT).toBe('staging');
+    expect('KEYCLOAK_ISSUER_URL' in consumerStaging).toBe(false);
+
+    expect(() =>
+      validateConsumerEnv({
+        NODE_ENV: 'production',
+        DEPLOYMENT_ENVIRONMENT: 'staging',
+        DATABASE_URL: 'postgresql://audit_app:p@db.ops.internal:5432/audit_logs',
+        AMQP_CONSUMER_USER: 'audit-consumer-staging',
+        AMQP_CONSUMER_URL: 'amqps://audit-consumer-staging:p@broker.ops.internal:5671',
+        RABBITMQ_QUORUM_GROUP_SIZE: '1',
+        RABBITMQ_MAX_LENGTH: '100000',
+        RABBITMQ_MAX_LENGTH_BYTES: '104857600',
+        RABBITMQ_MAX_MESSAGE_SIZE: '1048576',
+        PRODUCER_REGISTRY_FILE: 'config/producer-registry.staging.example.json',
+        REJECTION_STORE_MAX_ROWS: '1000',
+        REJECTION_STORE_MAX_BYTES: '67108864',
+        REJECTION_STORE_WRITE_RATE_PER_SECOND: '20',
+        INGEST_VISIBILITY_LAG_SECONDS: '30',
+        INGEST_TRANSACTION_TIMEOUT_MS: '25000',
+      }),
+    ).toThrow(/PRODUCER_REGISTRY_FILE must be a non-placeholder path/);
   });
 });

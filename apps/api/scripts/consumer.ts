@@ -10,7 +10,7 @@ import { createAmqplibConsumerAdapter } from '../src/amqp/amqplib-consumer-adapt
 import { runConsumerPolicyAttestationGate } from '../src/broker/policy-attestation-consumer-runtime.js';
 import { stripConsumerOperatorEnvironment } from '../src/broker/policy-startup.js';
 import { SystemClock, SystemSleeper } from '../src/common/clock.js';
-import { validateEnv } from '../src/config/env.validation.js';
+import { validateConsumerEnv } from '../src/config/env.validation.js';
 import { resolveApplicationRoot } from '../src/config/paths.js';
 import { assertRuntimeTransactionTimeout } from '../src/config/transaction-timeout.js';
 import {
@@ -49,7 +49,7 @@ loadEnv({
 stripConsumerOperatorEnvironment(process.env);
 
 async function main(): Promise<void> {
-  const runtime = validateEnv(process.env);
+  const runtime = validateConsumerEnv(process.env);
   const repositoryRoot = applicationRoot;
   const pool = new Pool({ connectionString: runtime.DATABASE_URL });
   const db = pool as unknown as Queryable;

@@ -9,8 +9,10 @@
 
 import { assertAuditReadAccessPolicy } from '../auth/audit-read-access-policy.js';
 import {
+  assertApiProductionGuards,
+  assertConsumerProductionGuards,
   assertExplicitProductionSettings,
-  assertM3ProductionGuards,
+  CONSUMER_PRODUCTION_SECURITY_NUMERIC_KEYS,
 } from '../auth/oidc-config-guards.js';
 import { validateCursorKeyConfig } from './cursor-key.js';
 import { assertComposeJwksConfigured } from './development-endpoint-allowlist.js';
@@ -187,6 +189,90 @@ export interface AppEnv {
 
   DB_BOOTSTRAP_CREATEDB: boolean;
 }
+
+export type CommonRuntimeEnv = Pick<
+  AppEnv,
+  | 'NODE_ENV'
+  | 'DEPLOYMENT_ENVIRONMENT'
+  | 'DATABASE_URL'
+  | 'INGEST_VISIBILITY_LAG_SECONDS'
+  | 'INGEST_TRANSACTION_TIMEOUT_MS'
+  | 'DB_BOOTSTRAP_CREATEDB'
+>;
+
+export type ApiEnv = Omit<
+  AppEnv,
+  | 'AMQP_CONSUMER_USER'
+  | 'AMQP_CONSUMER_URL'
+  | 'AMQP_PREFETCH'
+  | 'AMQP_RECONNECT_INITIAL_MS'
+  | 'AMQP_RECONNECT_MAX_MS'
+  | 'CONSUMER_METRICS_HOST'
+  | 'CONSUMER_METRICS_PORT'
+  | 'RABBITMQ_EVENT_EXCHANGE'
+  | 'RABBITMQ_EVENT_QUEUE'
+  | 'RABBITMQ_ROUTING_KEY'
+  | 'RABBITMQ_DLX'
+  | 'RABBITMQ_DLQ'
+  | 'RABBITMQ_DELIVERY_LIMIT'
+  | 'RABBITMQ_QUORUM_GROUP_SIZE'
+  | 'RABBITMQ_MAX_LENGTH'
+  | 'RABBITMQ_MAX_LENGTH_BYTES'
+  | 'RABBITMQ_MAX_MESSAGE_SIZE'
+  | 'PRODUCER_REGISTRY_FILE'
+  | 'EVENT_SCHEMA_PATH'
+  | 'MAX_EVENT_PAYLOAD_BYTES'
+  | 'MAX_EVENT_JSON_DEPTH'
+  | 'INGEST_TRANSIENT_MAX_ATTEMPTS'
+  | 'INGEST_TRANSIENT_BACKOFF_MS'
+  | 'INGEST_PROBE_INITIAL_MS'
+  | 'INGEST_PROBE_MAX_MS'
+  | 'REJECTION_STORE_MAX_ROWS'
+  | 'REJECTION_STORE_MAX_BYTES'
+  | 'REJECTION_STORE_WRITE_RATE_PER_SECOND'
+  | 'REJECTION_STORE_ALERT_RATIO'
+  | 'REJECTION_STORE_RESEED_INTERVAL_SECONDS'
+>;
+
+export type ConsumerEnv = Pick<
+  AppEnv,
+  | 'NODE_ENV'
+  | 'DEPLOYMENT_ENVIRONMENT'
+  | 'DATABASE_URL'
+  | 'AMQP_CONSUMER_USER'
+  | 'AMQP_CONSUMER_URL'
+  | 'AMQP_PREFETCH'
+  | 'AMQP_RECONNECT_INITIAL_MS'
+  | 'AMQP_RECONNECT_MAX_MS'
+  | 'CONSUMER_METRICS_HOST'
+  | 'CONSUMER_METRICS_PORT'
+  | 'RABBITMQ_EVENT_EXCHANGE'
+  | 'RABBITMQ_EVENT_QUEUE'
+  | 'RABBITMQ_ROUTING_KEY'
+  | 'RABBITMQ_DLX'
+  | 'RABBITMQ_DLQ'
+  | 'RABBITMQ_DELIVERY_LIMIT'
+  | 'RABBITMQ_QUORUM_GROUP_SIZE'
+  | 'RABBITMQ_MAX_LENGTH'
+  | 'RABBITMQ_MAX_LENGTH_BYTES'
+  | 'RABBITMQ_MAX_MESSAGE_SIZE'
+  | 'PRODUCER_REGISTRY_FILE'
+  | 'EVENT_SCHEMA_PATH'
+  | 'MAX_EVENT_PAYLOAD_BYTES'
+  | 'MAX_EVENT_JSON_DEPTH'
+  | 'INGEST_TRANSIENT_MAX_ATTEMPTS'
+  | 'INGEST_TRANSIENT_BACKOFF_MS'
+  | 'INGEST_PROBE_INITIAL_MS'
+  | 'INGEST_PROBE_MAX_MS'
+  | 'REJECTION_STORE_MAX_ROWS'
+  | 'REJECTION_STORE_MAX_BYTES'
+  | 'REJECTION_STORE_WRITE_RATE_PER_SECOND'
+  | 'REJECTION_STORE_ALERT_RATIO'
+  | 'REJECTION_STORE_RESEED_INTERVAL_SECONDS'
+  | 'INGEST_VISIBILITY_LAG_SECONDS'
+  | 'INGEST_TRANSACTION_TIMEOUT_MS'
+  | 'DB_BOOTSTRAP_CREATEDB'
+>;
 
 interface IntegerOptions {
   readonly min: number;
@@ -511,7 +597,15 @@ function isDevelopmentConsumerUser(username: string): boolean {
   );
 }
 
-export function assertM2ProductionGuards(env: AppEnv): void {
+function assertProductionCreatedbDisabled(nodeEnv: NodeEnv, createdb: boolean): void {
+  if (nodeEnv === 'production' && createdb) {
+    throw new Error(
+      'Invalid environment: development CREATEDB bootstrap privilege is refused when NODE_ENV=production',
+    );
+  }
+}
+
+export function assertM2ProductionGuards(env: ConsumerEnv | AppEnv): void {
   if (env.NODE_ENV !== 'production') {
     return;
   }
@@ -531,11 +625,7 @@ export function assertM2ProductionGuards(env: AppEnv): void {
     );
   }
 
-  if (env.DB_BOOTSTRAP_CREATEDB) {
-    throw new Error(
-      'Invalid environment: development CREATEDB bootstrap privilege is refused when NODE_ENV=production',
-    );
-  }
+  assertProductionCreatedbDisabled(env.NODE_ENV, env.DB_BOOTSTRAP_CREATEDB);
 
   if (isDevelopmentConsumerUser(env.AMQP_CONSUMER_USER)) {
     throw new Error(
@@ -551,9 +641,50 @@ function defaultWhenDevelopment(
   return nodeEnv === 'production' ? { min: 1 } : { min: 1, defaultValue: value };
 }
 
-export function validateEnv(config: Record<string, unknown>): AppEnv {
-  stripOperatorCredentials(config);
+function parseNodeEnv(config: Record<string, unknown>): NodeEnv {
+  const nodeEnvRaw = config['NODE_ENV'];
+  if (nodeEnvRaw === undefined || nodeEnvRaw === '') {
+    throw new Error('Invalid environment: NODE_ENV is required (development, test or production)');
+  }
+  if (typeof nodeEnvRaw === 'string' && isNodeEnv(nodeEnvRaw)) {
+    return nodeEnvRaw;
+  }
+  throw new Error(
+    `Invalid environment: NODE_ENV must be one of ${NODE_ENVS.join(', ')} (got ${String(nodeEnvRaw)})`,
+  );
+}
 
+function parseCommonFields(
+  config: Record<string, unknown>,
+  nodeEnv: NodeEnv,
+): CommonRuntimeEnv {
+  return {
+    NODE_ENV: nodeEnv,
+    DEPLOYMENT_ENVIRONMENT: parseDeploymentEnvironment(config, nodeEnv),
+    DATABASE_URL: parseUrlWithIdentity(
+      config,
+      'DATABASE_URL',
+      RUNTIME_DATABASE_USER,
+      ['postgresql:', 'postgres:'],
+    ),
+    INGEST_VISIBILITY_LAG_SECONDS: parseInteger(
+      config,
+      'INGEST_VISIBILITY_LAG_SECONDS',
+      defaultWhenDevelopment(nodeEnv, 30),
+    ),
+    INGEST_TRANSACTION_TIMEOUT_MS: parseInteger(
+      config,
+      'INGEST_TRANSACTION_TIMEOUT_MS',
+      defaultWhenDevelopment(nodeEnv, 25_000),
+    ),
+    DB_BOOTSTRAP_CREATEDB: parseBoolean(config, 'DB_BOOTSTRAP_CREATEDB', false),
+  };
+}
+
+function parseApiOnlyFields(
+  config: Record<string, unknown>,
+  nodeEnv: NodeEnv,
+): Omit<ApiEnv, keyof CommonRuntimeEnv> {
   const portRaw = config['PORT'];
   const port = portRaw === undefined || portRaw === '' ? 3100 : Number(portRaw);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -562,21 +693,119 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
     );
   }
 
-  const nodeEnvRaw = config['NODE_ENV'];
-  let nodeEnv: NodeEnv;
-  if (nodeEnvRaw === undefined || nodeEnvRaw === '') {
-    throw new Error('Invalid environment: NODE_ENV is required (development, test or production)');
-  }
-  if (typeof nodeEnvRaw === 'string' && isNodeEnv(nodeEnvRaw)) {
-    nodeEnv = nodeEnvRaw;
-  } else {
-    throw new Error(
-      `Invalid environment: NODE_ENV must be one of ${NODE_ENVS.join(', ')} (got ${String(nodeEnvRaw)})`,
-    );
-  }
+  return {
+    PORT: port,
+    HOST: parseBindHost(config, 'HOST', DEFAULT_BIND_HOST),
 
-  assertExplicitProductionSettings(config, nodeEnv);
+    KEYCLOAK_ISSUER_URL: parseHttpUrl(
+      config,
+      'KEYCLOAK_ISSUER_URL',
+      nodeEnv,
+      'http://127.0.0.1:8180/realms/audit-dev',
+    ),
+    KEYCLOAK_CLIENT_ID: stringWithDevelopmentDefault(
+      config,
+      'KEYCLOAK_CLIENT_ID',
+      nodeEnv,
+      'audit-service',
+    ),
+    KEYCLOAK_AUDIENCE: stringWithDevelopmentDefault(
+      config,
+      'KEYCLOAK_AUDIENCE',
+      nodeEnv,
+      'audit-service',
+    ),
+    KEYCLOAK_ROLE_SOURCE: parseEnum(
+      config,
+      'KEYCLOAK_ROLE_SOURCE',
+      KEYCLOAK_ROLE_SOURCES,
+      nodeEnv,
+      'realm',
+    ),
+    KEYCLOAK_AUDIT_READ_ROLE: stringWithDevelopmentDefault(
+      config,
+      'KEYCLOAK_AUDIT_READ_ROLE',
+      nodeEnv,
+      'audit.read',
+    ),
+    KEYCLOAK_TOKEN_TYPE: parseEnum(
+      config,
+      'KEYCLOAK_TOKEN_TYPE',
+      KEYCLOAK_TOKEN_TYPES,
+      nodeEnv,
+      'Bearer',
+    ),
+    KEYCLOAK_JWKS_URI: parseOptionalHttpUrl(config, 'KEYCLOAK_JWKS_URI', nodeEnv),
+    KEYCLOAK_HTTP_TIMEOUT_MS: parseInteger(
+      config,
+      'KEYCLOAK_HTTP_TIMEOUT_MS',
+      defaultWhenDevelopment(nodeEnv, 5_000),
+    ),
+    KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS: parseInteger(
+      config,
+      'KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS',
+      defaultWhenDevelopment(nodeEnv, 300),
+    ),
+    KEYCLOAK_CLOCK_TOLERANCE_SECONDS: parseInteger(
+      config,
+      'KEYCLOAK_CLOCK_TOLERANCE_SECONDS',
+      {
+        min: 0,
+        ...(nodeEnv === 'production' ? {} : { defaultValue: 10 }),
+      },
+    ),
+    KEYCLOAK_ALLOWED_ALGORITHMS: parseJwtAlgorithms(
+      config,
+      'KEYCLOAK_ALLOWED_ALGORITHMS',
+      nodeEnv,
+    ),
 
+    AUDIT_READ_SCOPE: parseAuditReadScope(config),
+    AUDIT_READ_POLICY_FILE: optionalStringValue(config, 'AUDIT_READ_POLICY_FILE'),
+    AUDIT_SYNTHETIC_DATA_ONLY: parseBoolean(config, 'AUDIT_SYNTHETIC_DATA_ONLY', false),
+
+    AUDIT_CURSOR_HMAC_KEY: requireString(config, 'AUDIT_CURSOR_HMAC_KEY'),
+    AUDIT_CURSOR_ACTIVE_KEY_ID: requireString(config, 'AUDIT_CURSOR_ACTIVE_KEY_ID'),
+    AUDIT_CURSOR_PREVIOUS_HMAC_KEY: optionalStringValue(
+      config,
+      'AUDIT_CURSOR_PREVIOUS_HMAC_KEY',
+    ),
+    AUDIT_CURSOR_PREVIOUS_KEY_ID: optionalStringValue(config, 'AUDIT_CURSOR_PREVIOUS_KEY_ID'),
+    AUDIT_CURSOR_TTL_SECONDS: parseInteger(config, 'AUDIT_CURSOR_TTL_SECONDS', {
+      min: 1,
+      max: CURSOR_TTL_MAX_SECONDS,
+      ...(nodeEnv === 'production' ? {} : { defaultValue: 900 }),
+    }),
+
+    QUERY_RATE_LIMIT_WINDOW_SECONDS: parseInteger(
+      config,
+      'QUERY_RATE_LIMIT_WINDOW_SECONDS',
+      defaultWhenDevelopment(nodeEnv, 60),
+    ),
+    QUERY_RATE_LIMIT_MAX_REQUESTS: parseInteger(
+      config,
+      'QUERY_RATE_LIMIT_MAX_REQUESTS',
+      defaultWhenDevelopment(nodeEnv, 120),
+    ),
+    QUERY_RATE_LIMIT_MAX_KEYS: parseInteger(config, 'QUERY_RATE_LIMIT_MAX_KEYS', {
+      min: 1,
+      max: QUERY_RATE_LIMIT_MAX_KEYS_LIMIT,
+      ...(nodeEnv === 'production' ? {} : { defaultValue: 10_000 }),
+    }),
+
+    BATCH_STALE_AFTER_SECONDS: parseInteger(
+      config,
+      'BATCH_STALE_AFTER_SECONDS',
+      defaultWhenDevelopment(nodeEnv, 3_600),
+    ),
+    ENABLE_HSTS: parseBoolean(config, 'ENABLE_HSTS', false),
+  };
+}
+
+function parseConsumerOnlyFields(
+  config: Record<string, unknown>,
+  nodeEnv: NodeEnv,
+): Omit<ConsumerEnv, keyof CommonRuntimeEnv> {
   const maxMessageSize = parseInteger(config, 'RABBITMQ_MAX_MESSAGE_SIZE', { min: 1 });
   if (maxMessageSize !== RABBITMQ_MAX_MESSAGE_SIZE) {
     throw new Error(
@@ -584,7 +813,6 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
     );
   }
 
-  const deploymentEnvironment = parseDeploymentEnvironment(config, nodeEnv);
   const amqpConsumerUser = stringWithDevelopmentDefault(
     config,
     'AMQP_CONSUMER_USER',
@@ -592,19 +820,7 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
     RUNTIME_AMQP_CONSUMER_USER,
   );
 
-  const env: AppEnv = {
-    PORT: port,
-    HOST: parseBindHost(config, 'HOST', DEFAULT_BIND_HOST),
-    NODE_ENV: nodeEnv,
-    DEPLOYMENT_ENVIRONMENT: deploymentEnvironment,
-
-    DATABASE_URL: parseUrlWithIdentity(
-      config,
-      'DATABASE_URL',
-      RUNTIME_DATABASE_USER,
-      ['postgresql:', 'postgres:'],
-    ),
-
+  return {
     AMQP_CONSUMER_USER: amqpConsumerUser,
     AMQP_CONSUMER_URL: parseUrlWithIdentity(
       config,
@@ -721,130 +937,16 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
       'REJECTION_STORE_RESEED_INTERVAL_SECONDS',
       { min: 1, defaultValue: 60 },
     ),
-
-    KEYCLOAK_ISSUER_URL: parseHttpUrl(
-      config,
-      'KEYCLOAK_ISSUER_URL',
-      nodeEnv,
-      'http://127.0.0.1:8180/realms/audit-dev',
-    ),
-    KEYCLOAK_CLIENT_ID: stringWithDevelopmentDefault(
-      config,
-      'KEYCLOAK_CLIENT_ID',
-      nodeEnv,
-      'audit-service',
-    ),
-    KEYCLOAK_AUDIENCE: stringWithDevelopmentDefault(
-      config,
-      'KEYCLOAK_AUDIENCE',
-      nodeEnv,
-      'audit-service',
-    ),
-    KEYCLOAK_ROLE_SOURCE: parseEnum(
-      config,
-      'KEYCLOAK_ROLE_SOURCE',
-      KEYCLOAK_ROLE_SOURCES,
-      nodeEnv,
-      'realm',
-    ),
-    KEYCLOAK_AUDIT_READ_ROLE: stringWithDevelopmentDefault(
-      config,
-      'KEYCLOAK_AUDIT_READ_ROLE',
-      nodeEnv,
-      'audit.read',
-    ),
-    KEYCLOAK_TOKEN_TYPE: parseEnum(
-      config,
-      'KEYCLOAK_TOKEN_TYPE',
-      KEYCLOAK_TOKEN_TYPES,
-      nodeEnv,
-      'Bearer',
-    ),
-    KEYCLOAK_JWKS_URI: parseOptionalHttpUrl(config, 'KEYCLOAK_JWKS_URI', nodeEnv),
-    KEYCLOAK_HTTP_TIMEOUT_MS: parseInteger(
-      config,
-      'KEYCLOAK_HTTP_TIMEOUT_MS',
-      defaultWhenDevelopment(nodeEnv, 5_000),
-    ),
-    KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS: parseInteger(
-      config,
-      'KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS',
-      defaultWhenDevelopment(nodeEnv, 300),
-    ),
-    KEYCLOAK_CLOCK_TOLERANCE_SECONDS: parseInteger(
-      config,
-      'KEYCLOAK_CLOCK_TOLERANCE_SECONDS',
-      {
-        min: 0,
-        ...(nodeEnv === 'production' ? {} : { defaultValue: 10 }),
-      },
-    ),
-    KEYCLOAK_ALLOWED_ALGORITHMS: parseJwtAlgorithms(
-      config,
-      'KEYCLOAK_ALLOWED_ALGORITHMS',
-      nodeEnv,
-    ),
-
-    AUDIT_READ_SCOPE: parseAuditReadScope(config),
-    AUDIT_READ_POLICY_FILE: optionalStringValue(config, 'AUDIT_READ_POLICY_FILE'),
-    AUDIT_SYNTHETIC_DATA_ONLY: parseBoolean(config, 'AUDIT_SYNTHETIC_DATA_ONLY', false),
-
-    AUDIT_CURSOR_HMAC_KEY: requireString(config, 'AUDIT_CURSOR_HMAC_KEY'),
-    AUDIT_CURSOR_ACTIVE_KEY_ID: requireString(config, 'AUDIT_CURSOR_ACTIVE_KEY_ID'),
-    AUDIT_CURSOR_PREVIOUS_HMAC_KEY: optionalStringValue(
-      config,
-      'AUDIT_CURSOR_PREVIOUS_HMAC_KEY',
-    ),
-    AUDIT_CURSOR_PREVIOUS_KEY_ID: optionalStringValue(config, 'AUDIT_CURSOR_PREVIOUS_KEY_ID'),
-    AUDIT_CURSOR_TTL_SECONDS: parseInteger(config, 'AUDIT_CURSOR_TTL_SECONDS', {
-      min: 1,
-      max: CURSOR_TTL_MAX_SECONDS,
-      ...(nodeEnv === 'production' ? {} : { defaultValue: 900 }),
-    }),
-
-    QUERY_RATE_LIMIT_WINDOW_SECONDS: parseInteger(
-      config,
-      'QUERY_RATE_LIMIT_WINDOW_SECONDS',
-      defaultWhenDevelopment(nodeEnv, 60),
-    ),
-    QUERY_RATE_LIMIT_MAX_REQUESTS: parseInteger(
-      config,
-      'QUERY_RATE_LIMIT_MAX_REQUESTS',
-      defaultWhenDevelopment(nodeEnv, 120),
-    ),
-    QUERY_RATE_LIMIT_MAX_KEYS: parseInteger(config, 'QUERY_RATE_LIMIT_MAX_KEYS', {
-      min: 1,
-      max: QUERY_RATE_LIMIT_MAX_KEYS_LIMIT,
-      ...(nodeEnv === 'production' ? {} : { defaultValue: 10_000 }),
-    }),
-
-    BATCH_STALE_AFTER_SECONDS: parseInteger(
-      config,
-      'BATCH_STALE_AFTER_SECONDS',
-      defaultWhenDevelopment(nodeEnv, 3_600),
-    ),
-    INGEST_VISIBILITY_LAG_SECONDS: parseInteger(
-      config,
-      'INGEST_VISIBILITY_LAG_SECONDS',
-      defaultWhenDevelopment(nodeEnv, 30),
-    ),
-    INGEST_TRANSACTION_TIMEOUT_MS: parseInteger(
-      config,
-      'INGEST_TRANSACTION_TIMEOUT_MS',
-      defaultWhenDevelopment(nodeEnv, 25_000),
-    ),
-    ENABLE_HSTS: parseBoolean(config, 'ENABLE_HSTS', false),
-
-    DB_BOOTSTRAP_CREATEDB: parseBoolean(config, 'DB_BOOTSTRAP_CREATEDB', false),
   };
+}
 
+function finalizeApiRuntime(env: ApiEnv, optionalConsumerUrl: string | undefined): void {
   validateCursorKeyConfig({
     activeKey: env.AUDIT_CURSOR_HMAC_KEY,
     activeKeyId: env.AUDIT_CURSOR_ACTIVE_KEY_ID,
     previousKey: env.AUDIT_CURSOR_PREVIOUS_HMAC_KEY ?? '',
     previousKeyId: env.AUDIT_CURSOR_PREVIOUS_KEY_ID ?? '',
   });
-
   assertVisibilityHorizon({
     lagSeconds: env.INGEST_VISIBILITY_LAG_SECONDS,
     transactionTimeoutMs: env.INGEST_TRANSACTION_TIMEOUT_MS,
@@ -852,15 +954,26 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
   if (env.AUDIT_READ_SCOPE === 'scoped' && env.AUDIT_READ_POLICY_FILE === undefined) {
     throw new Error('Invalid environment: AUDIT_READ_POLICY_FILE is required when AUDIT_READ_SCOPE=scoped');
   }
-
-  assertM3ProductionGuards(env);
+  assertApiProductionGuards(env);
   assertComposeJwksConfigured({
     NODE_ENV: env.NODE_ENV,
     DATABASE_URL: env.DATABASE_URL,
-    AMQP_CONSUMER_URL: env.AMQP_CONSUMER_URL,
+    AMQP_CONSUMER_URL: optionalConsumerUrl,
     KEYCLOAK_JWKS_URI: env.KEYCLOAK_JWKS_URI,
   });
-  assertAuditReadAccessPolicy(env);
+  assertAuditReadAccessPolicy({
+    ...env,
+    AMQP_CONSUMER_URL: optionalConsumerUrl,
+  });
+  assertProductionCreatedbDisabled(env.NODE_ENV, env.DB_BOOTSTRAP_CREATEDB);
+}
+
+function finalizeConsumerRuntime(env: ConsumerEnv): void {
+  assertVisibilityHorizon({
+    lagSeconds: env.INGEST_VISIBILITY_LAG_SECONDS,
+    transactionTimeoutMs: env.INGEST_TRANSACTION_TIMEOUT_MS,
+  });
+  assertConsumerProductionGuards(env);
   assertBackoffRange(
     'AMQP_RECONNECT',
     env.AMQP_RECONNECT_INITIAL_MS,
@@ -868,6 +981,54 @@ export function validateEnv(config: Record<string, unknown>): AppEnv {
   );
   assertBackoffRange('INGEST_PROBE', env.INGEST_PROBE_INITIAL_MS, env.INGEST_PROBE_MAX_MS);
   assertM2ProductionGuards(env);
+}
+
+/** Validate only API-workload environment variables (least-privilege runtime isolation). */
+export function validateApiEnv(config: Record<string, unknown>): ApiEnv {
+  stripOperatorCredentials(config);
+  const nodeEnv = parseNodeEnv(config);
+  assertExplicitProductionSettings(config, nodeEnv);
+
+  const env: ApiEnv = {
+    ...parseCommonFields(config, nodeEnv),
+    ...parseApiOnlyFields(config, nodeEnv),
+  };
+  const optionalConsumerUrl =
+    typeof config['AMQP_CONSUMER_URL'] === 'string' && config['AMQP_CONSUMER_URL'] !== ''
+      ? config['AMQP_CONSUMER_URL']
+      : undefined;
+  finalizeApiRuntime(env, optionalConsumerUrl);
+  return env;
+}
+
+/** Validate only Consumer-workload environment variables (least-privilege runtime isolation). */
+export function validateConsumerEnv(config: Record<string, unknown>): ConsumerEnv {
+  stripOperatorCredentials(config);
+  const nodeEnv = parseNodeEnv(config);
+  assertExplicitProductionSettings(config, nodeEnv, CONSUMER_PRODUCTION_SECURITY_NUMERIC_KEYS);
+
+  const env: ConsumerEnv = {
+    ...parseCommonFields(config, nodeEnv),
+    ...parseConsumerOnlyFields(config, nodeEnv),
+  };
+  finalizeConsumerRuntime(env);
+  return env;
+}
+
+/** Validate the combined runtime environment (shared `.env` compatibility and test helpers). */
+export function validateEnv(config: Record<string, unknown>): AppEnv {
+  stripOperatorCredentials(config);
+  const nodeEnv = parseNodeEnv(config);
+  assertExplicitProductionSettings(config, nodeEnv);
+
+  const env: AppEnv = {
+    ...parseCommonFields(config, nodeEnv),
+    ...parseApiOnlyFields(config, nodeEnv),
+    ...parseConsumerOnlyFields(config, nodeEnv),
+  };
+
+  finalizeApiRuntime(env, env.AMQP_CONSUMER_URL);
+  finalizeConsumerRuntime(env);
 
   return env;
 }

@@ -42,6 +42,8 @@ describe.skipIf(!dockerComposeAvailable)('root docker-compose.production.yml con
       services: Record<
         string,
         {
+          working_dir?: string;
+          command?: string[];
           ports?: unknown[];
           cap_drop?: string[];
           read_only?: boolean;
@@ -76,13 +78,17 @@ describe.skipIf(!dockerComposeAvailable)('root docker-compose.production.yml con
     const migrate = parsed.services['centeralize-admin-logs-migrate']!;
     expect(migrate.profiles).toEqual(['migrate']);
     expect(migrate.restart).toBe('no');
+    expect(migrate.working_dir).toBe('/app/apps/api');
+    expect(migrate.command).toEqual(['./node_modules/.bin/prisma', 'migrate', 'deploy']);
 
     const api = parsed.services['centeralize-admin-logs-api']!;
     expect(api.environment?.['AUDIT_READ_SCOPE']).toBe('scoped');
     expect(api.environment?.['AUDIT_READ_POLICY_FILE']).toBe('/etc/audit/read-policy.json');
-    expect(api.environment?.['PRODUCER_REGISTRY_FILE']).toBe('/etc/audit/producer-registry.json');
+    expect(api.environment).not.toHaveProperty('PRODUCER_REGISTRY_FILE');
     expect(api.environment).not.toHaveProperty('POLICY_ATTESTATION_PRIVATE_KEY_FILE');
     expect(api.environment).not.toHaveProperty('DATABASE_MIGRATION_URL');
+    const apiVolumeSources = (api.volumes ?? []).map((v) => v.source);
+    expect(apiVolumeSources).not.toContain(PLACEHOLDER_ENV['PRODUCER_REGISTRY_HOST_PATH']);
 
     const verifier = parsed.services['centeralize-admin-logs-verifier']!;
     expect(verifier.environment?.['POLICY_ATTESTATION_SAME_UID']).toBe('false');
@@ -96,8 +102,10 @@ describe.skipIf(!dockerComposeAvailable)('root docker-compose.production.yml con
     );
     expect(consumer.environment?.['POLICY_ATTESTATION_SAME_UID']).toBe('false');
     expect(consumer.environment).not.toHaveProperty('POLICY_ATTESTATION_PRIVATE_KEY_FILE');
+    expect(consumer.environment).not.toHaveProperty('AUDIT_READ_POLICY_FILE');
     const consumerVolumeSources = (consumer.volumes ?? []).map((v) => v.source);
     expect(consumerVolumeSources).not.toContain('audit-policy-verifier');
+    expect(consumerVolumeSources).not.toContain(PLACEHOLDER_ENV['AUDIT_READ_POLICY_HOST_PATH']);
     const attestationsMount = (consumer.volumes ?? []).find(
       (v) => v.target === '/var/lib/audit/attestations',
     );

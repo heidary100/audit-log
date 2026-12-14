@@ -19,6 +19,7 @@
 #      - AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH -> /var/lib/audit/verifier/private.pem (0400, UID 10003)
 #   3. One-shot DB migration before starting app workloads:
 #      docker compose -f docker-compose.production.yml --profile migrate run --rm centeralize-admin-logs-migrate
+#      (invokes ./node_modules/.bin/prisma migrate deploy in /app/apps/api as UID 10001)
 # =============================================================================
 
 services:
@@ -27,7 +28,8 @@ services:
     container_name: centeralize-admin-logs-migrate
     profiles:
       - migrate
-    command: ["pnpm", "-C", "apps/api", "db:migrate"]
+    working_dir: /app/apps/api
+    command: ["./node_modules/.bin/prisma", "migrate", "deploy"]
     env_file:
       - path: ${AUDIT_MIGRATE_ENV_FILE:-./migrate.env}
         required: false
@@ -56,10 +58,8 @@ services:
       PORT: "3100"
       AUDIT_READ_SCOPE: "scoped"
       AUDIT_READ_POLICY_FILE: /etc/audit/read-policy.json
-      PRODUCER_REGISTRY_FILE: /etc/audit/producer-registry.json
     volumes:
       - ${AUDIT_READ_POLICY_HOST_PATH:?AUDIT_READ_POLICY_HOST_PATH is required}:/etc/audit/read-policy.json:ro
-      - ${PRODUCER_REGISTRY_HOST_PATH:?PRODUCER_REGISTRY_HOST_PATH is required}:/etc/audit/producer-registry.json:ro
     cap_drop:
       - ALL
     read_only: true

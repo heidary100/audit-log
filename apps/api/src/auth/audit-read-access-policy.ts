@@ -11,7 +11,7 @@
  * inferred from it.
  */
 
-import type { AppEnv } from '../config/env.validation.js';
+import type { ApiEnv } from '../config/env.validation.js';
 import { assertApprovedDevelopmentEndpoints } from '../config/development-endpoint-allowlist.js';
 
 export const LOOPBACK_HOSTS = ['127.0.0.1', '::1', '[::1]', 'localhost'] as const;
@@ -42,7 +42,17 @@ function assertLoopback(raw: string, name: string): void {
  * scope never reaches here (the environment schema is a closed enum); a
  * configured global scope is refused outside explicit development mode.
  */
-export function assertAuditReadAccessPolicy(env: AppEnv): void {
+export function assertAuditReadAccessPolicy(
+  env: Pick<
+    ApiEnv,
+    | 'AUDIT_READ_SCOPE'
+    | 'NODE_ENV'
+    | 'AUDIT_SYNTHETIC_DATA_ONLY'
+    | 'DATABASE_URL'
+    | 'KEYCLOAK_JWKS_URI'
+    | 'KEYCLOAK_ISSUER_URL'
+  > & { readonly AMQP_CONSUMER_URL?: string | undefined },
+): void {
   if (env.AUDIT_READ_SCOPE !== 'global') {
     return;
   }

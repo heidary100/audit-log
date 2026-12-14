@@ -10,7 +10,7 @@
  */
 
 import { isLoopbackHost } from './audit-read-access-policy.js';
-import type { AppEnv } from '../config/env.validation.js';
+import type { ApiEnv, AppEnv, ConsumerEnv } from '../config/env.validation.js';
 
 export const PRODUCTION_SECURITY_NUMERIC_KEYS = [
   'KEYCLOAK_HTTP_TIMEOUT_MS',
@@ -21,6 +21,11 @@ export const PRODUCTION_SECURITY_NUMERIC_KEYS = [
   'QUERY_RATE_LIMIT_MAX_REQUESTS',
   'QUERY_RATE_LIMIT_MAX_KEYS',
   'BATCH_STALE_AFTER_SECONDS',
+  'INGEST_VISIBILITY_LAG_SECONDS',
+  'INGEST_TRANSACTION_TIMEOUT_MS',
+] as const;
+
+export const CONSUMER_PRODUCTION_SECURITY_NUMERIC_KEYS = [
   'INGEST_VISIBILITY_LAG_SECONDS',
   'INGEST_TRANSACTION_TIMEOUT_MS',
 ] as const;
@@ -45,6 +50,28 @@ function isDevelopmentPlaceholder(raw: string): boolean {
   return lower.includes('example.invalid');
 }
 
+function assertNoDevelopmentValues(pairs: ReadonlyArray<readonly [string, string]>): void {
+  for (const [key, value] of pairs) {
+    if (isDevelopmentPlaceholder(value)) {
+      throw new Error(
+        `Invalid environment: ${key} must not use a development or placeholder value when NODE_ENV=production (O7 is open)`,
+      );
+    }
+  }
+}
+
+function assertNonExampleProductionFile(key: string, value: string | undefined): void {
+  if (
+    value === undefined ||
+    isDevelopmentPlaceholder(value) ||
+    value.toLowerCase().includes('.example.')
+  ) {
+    throw new Error(
+      `Invalid environment: ${key} must be a non-placeholder path when NODE_ENV=production`,
+    );
+  }
+}
+
 /**
  * Fail closed before parsing when a security-relevant numeric setting is
  * omitted in production; development defaults are never inherited.
@@ -52,11 +79,12 @@ function isDevelopmentPlaceholder(raw: string): boolean {
 export function assertExplicitProductionSettings(
   rawConfig: Record<string, unknown>,
   nodeEnv: AppEnv['NODE_ENV'],
+  keys: readonly string[] = PRODUCTION_SECURITY_NUMERIC_KEYS,
 ): void {
   if (nodeEnv !== 'production') {
     return;
   }
-  for (const key of PRODUCTION_SECURITY_NUMERIC_KEYS) {
+  for (const key of keys) {
     const value = rawConfig[key];
     if (value === undefined || value === '') {
       throw new Error(
@@ -66,11 +94,8 @@ export function assertExplicitProductionSettings(
   }
 }
 
-/**
- * Deny development/placeholder OIDC and infrastructure values in production,
- * then fail closed because no product-level authorization (O1) is approved.
- */
-export function assertM3ProductionGuards(env: AppEnv): void {
+/** Deny development/placeholder OIDC, database, and read-scope values for API startup. */
+export function assertApiProductionGuards(env: ApiEnv): void {
   if (env.NODE_ENV !== 'production') {
     return;
   }
@@ -81,19 +106,11 @@ export function assertM3ProductionGuards(env: AppEnv): void {
     ['KEYCLOAK_AUDIENCE', env.KEYCLOAK_AUDIENCE],
     ['KEYCLOAK_AUDIT_READ_ROLE', env.KEYCLOAK_AUDIT_READ_ROLE],
     ['DATABASE_URL', env.DATABASE_URL],
-    ['AMQP_CONSUMER_URL', env.AMQP_CONSUMER_URL],
   ];
   if (env.KEYCLOAK_JWKS_URI !== undefined) {
     developmentValues.push(['KEYCLOAK_JWKS_URI', env.KEYCLOAK_JWKS_URI]);
   }
-
-  for (const [key, value] of developmentValues) {
-    if (isDevelopmentPlaceholder(value)) {
-      throw new Error(
-        `Invalid environment: ${key} must not use a development or placeholder value when NODE_ENV=production (O7 is open)`,
-      );
-    }
-  }
+  assertNoDevelopmentValues(developmentValues);
 
   if (env.KEYCLOAK_ISSUER_URL.includes('/realms/audit-dev')) {
     throw new Error(
@@ -115,22 +132,28 @@ export function assertM3ProductionGuards(env: AppEnv): void {
       'Invalid environment: NODE_ENV=production requires AUDIT_READ_SCOPE=scoped (global or unset scope is refused)',
     );
   }
-  if (
-    env.AUDIT_READ_POLICY_FILE === undefined ||
-    isDevelopmentPlaceholder(env.AUDIT_READ_POLICY_FILE) ||
-    env.AUDIT_READ_POLICY_FILE.toLowerCase().includes('.example.')
-  ) {
-    throw new Error(
-      'Invalid environment: AUDIT_READ_POLICY_FILE must be a non-placeholder path when NODE_ENV=production',
-    );
+  assertNonExampleProductionFile('AUDIT_READ_POLICY_FILE', env.AUDIT_READ_POLICY_FILE);
+}
+
+/** Deny development/placeholder database, broker URL, and registry path for consumer startup. */
+export function assertConsumerProductionGuards(
+  env: Pick<ConsumerEnv, 'NODE_ENV' | 'DATABASE_URL' | 'AMQP_CONSUMER_URL' | 'PRODUCER_REGISTRY_FILE'>,
+): void {
+  if (env.NODE_ENV !== 'production') {
+    return;
   }
-  if (
-    env.PRODUCER_REGISTRY_FILE === undefined ||
-    isDevelopmentPlaceholder(env.PRODUCER_REGISTRY_FILE) ||
-    env.PRODUCER_REGISTRY_FILE.toLowerCase().includes('.example.')
-  ) {
-    throw new Error(
-      'Invalid environment: PRODUCER_REGISTRY_FILE must be a non-placeholder path when NODE_ENV=production',
-    );
-  }
+  assertNoDevelopmentValues([
+    ['DATABASE_URL', env.DATABASE_URL],
+    ['AMQP_CONSUMER_URL', env.AMQP_CONSUMER_URL],
+  ]);
+  assertNonExampleProductionFile('PRODUCER_REGISTRY_FILE', env.PRODUCER_REGISTRY_FILE);
+}
+
+/**
+ * Deny development/placeholder OIDC and infrastructure values in production,
+ * enforcing both API and Consumer guards for combined AppEnv callers.
+ */
+export function assertM3ProductionGuards(env: AppEnv): void {
+  assertApiProductionGuards(env);
+  assertConsumerProductionGuards(env);
 }

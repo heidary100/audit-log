@@ -13,7 +13,7 @@ describe('consumer entrypoint startup order', () => {
 
   it('strips operator credentials before configuration or gate work', () => {
     const strip = source.indexOf('stripConsumerOperatorEnvironment(process.env)');
-    const validate = source.indexOf('validateEnv(process.env)');
+    const validate = source.indexOf('validateConsumerEnv(process.env)');
     expect(strip).toBeGreaterThanOrEqual(0);
     expect(validate).toBeGreaterThanOrEqual(0);
     expect(strip).toBeLessThan(validate);
