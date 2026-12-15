@@ -18,6 +18,7 @@ function fakeDatabase(options: {
   emptyRoleRows?: boolean;
   emptyFormattedRows?: boolean;
   emptyGrantRows?: boolean;
+  serverVersionNum?: number | null;
 } = {}): { db: Queryable; calls: Call[] } {
   const calls: Call[] = [];
   const existing = options.existing ?? new Set<string>();
@@ -25,6 +26,15 @@ function fakeDatabase(options: {
   const db: Queryable = {
     async query<Row>(text: string, values?: unknown[]): Promise<QueryResultLike<Row>> {
       calls.push(values === undefined ? { text } : { text, values });
+      if (text.includes('server_version_num')) {
+        return {
+          rows:
+            options.serverVersionNum === null
+              ? []
+              : ([{ server_version_num: options.serverVersionNum ?? 170_000 }] as Row[]),
+          rowCount: options.serverVersionNum === null ? 0 : 1,
+        };
+      }
       if (text.includes('SELECT EXISTS')) {
         const role = values?.[0] as string;
         return {
@@ -138,6 +148,26 @@ describe('runRoleBootstrap', () => {
       .filter((call) => Array.isArray(call.values) && call.values[0] !== undefined)
       .map((call) => String(call.values?.[0]));
     expect(templates).not.toContain('ALTER ROLE %I SET transaction_timeout = %L');
+  });
+
+  it('sets statement_timeout and idle_in_transaction_session_timeout on PostgreSQL 16', async () => {
+    const { db, calls } = fakeDatabase({ serverVersionNum: 160_004 });
+    await runRoleBootstrap(db, config);
+    const templates = calls
+      .filter((call) => Array.isArray(call.values) && call.values[0] !== undefined)
+      .map((call) => String(call.values?.[0]));
+    expect(templates).not.toContain('ALTER ROLE %I SET transaction_timeout = %L');
+    expect(templates).toContain('ALTER ROLE %I SET statement_timeout = %L');
+    expect(templates).toContain('ALTER ROLE %I SET idle_in_transaction_session_timeout = %L');
+  });
+
+  it('defaults to transaction_timeout when server_version_num row is absent', async () => {
+    const { db, calls } = fakeDatabase({ serverVersionNum: null });
+    await runRoleBootstrap(db, config);
+    const templates = calls
+      .filter((call) => Array.isArray(call.values) && call.values[0] !== undefined)
+      .map((call) => String(call.values?.[0]));
+    expect(templates).toContain('ALTER ROLE %I SET transaction_timeout = %L');
   });
 
   it('updates existing roles and omits CREATEDB in production', async () => {

@@ -90,7 +90,7 @@ async function main(): Promise<void> {
         lagSeconds: runtime.INGEST_VISIBILITY_LAG_SECONDS,
         transactionTimeoutMs: runtime.INGEST_TRANSACTION_TIMEOUT_MS,
       },
-      async () => (await pool.query('SHOW transaction_timeout')).rows,
+      async (sql) => (await pool.query(sql)).rows,
     );
 
     const clock = new SystemClock();

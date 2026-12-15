@@ -42,7 +42,7 @@ async function bootstrap(): Promise<void> {
     },
     async () =>
       prisma.$queryRaw<ReadonlyArray<Record<string, unknown>>>(
-        Prisma.sql`SHOW transaction_timeout`,
+        Prisma.sql`SELECT current_setting('server_version_num')::int AS server_version_num, current_setting('transaction_timeout', true) AS transaction_timeout, current_setting('statement_timeout', true) AS statement_timeout, current_setting('idle_in_transaction_session_timeout', true) AS idle_in_transaction_session_timeout`,
       ),
   );
 

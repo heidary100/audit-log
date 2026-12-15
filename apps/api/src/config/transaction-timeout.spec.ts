@@ -3,6 +3,7 @@ import {
   assertRuntimeTransactionTimeout,
   assertVisibilityHorizon,
   deriveTransactionTimeoutSetting,
+  parseServerVersionNum,
   parseTransactionTimeoutSetting,
   verifyTransactionTimeout,
   type SqlRows,
@@ -80,10 +81,75 @@ describe('parseTransactionTimeoutSetting', () => {
   });
 });
 
+describe('parseServerVersionNum', () => {
+  it('parses positive integer numbers and digit strings', () => {
+    expect(parseServerVersionNum(170_000)).toBe(170_000);
+    expect(parseServerVersionNum('160004')).toBe(160_004);
+    expect(parseServerVersionNum(' 180007 ')).toBe(180_007);
+  });
+
+  it.each([undefined, null, 0, -1, 16.5, '', '0', 'abc', '16.4'])(
+    'returns undefined for %s',
+    (raw) => {
+      expect(parseServerVersionNum(raw)).toBeUndefined();
+    },
+  );
+});
+
 describe('verifyTransactionTimeout', () => {
-  it('accepts a non-zero value no greater than the maximum', async () => {
+  it('accepts a non-zero value no greater than the maximum on PostgreSQL 17+', async () => {
     await expect(verifyTransactionTimeout(rowsReturning('25s'), 25_000)).resolves.toBe(25_000);
     await expect(verifyTransactionTimeout(rowsReturning('1s'), 25_000)).resolves.toBe(1_000);
+    await expect(
+      verifyTransactionTimeout(
+        async () => [{ server_version_num: 170_000, transaction_timeout: '25s' }],
+        25_000,
+      ),
+    ).resolves.toBe(25_000);
+  });
+
+  it('enforces statement_timeout and idle_in_transaction_session_timeout on PostgreSQL 16', async () => {
+    await expect(
+      verifyTransactionTimeout(
+        async () => [
+          {
+            server_version_num: 160_004,
+            transaction_timeout: null,
+            statement_timeout: '20s',
+            idle_in_transaction_session_timeout: '25s',
+          },
+        ],
+        25_000,
+      ),
+    ).resolves.toBe(25_000);
+
+    await expect(
+      verifyTransactionTimeout(
+        async () => [
+          {
+            server_version_num: '160004',
+            transaction_timeout: null,
+            statement_timeout: '0',
+            idle_in_transaction_session_timeout: '25s',
+          },
+        ],
+        25_000,
+      ),
+    ).rejects.toThrow(/statement_timeout must not be disabled/);
+
+    await expect(
+      verifyTransactionTimeout(
+        async () => [
+          {
+            server_version_num: 160_004,
+            transaction_timeout: null,
+            statement_timeout: '25s',
+            idle_in_transaction_session_timeout: '30s',
+          },
+        ],
+        25_000,
+      ),
+    ).rejects.toThrow(/idle_in_transaction_session_timeout is greater than/);
   });
 
   it('fails closed when the row is missing or unparsable', async () => {

@@ -1,5 +1,9 @@
 import type { NodeEnv } from '../config/env.validation.js';
-import { deriveTransactionTimeoutSetting } from '../config/transaction-timeout.js';
+import {
+  POSTGRES_TRANSACTION_TIMEOUT_MIN_VERSION,
+  deriveTransactionTimeoutSetting,
+  parseServerVersionNum,
+} from '../config/transaction-timeout.js';
 import type { Queryable } from './queryable.js';
 
 export const MIGRATION_ROLE = 'audit_migrator';
@@ -158,10 +162,32 @@ export async function runRoleBootstrap(
     config.applicationRole.username,
   ]);
   if (config.transactionTimeoutMs !== undefined) {
-    await executeFormatted(db, 'ALTER ROLE %I SET transaction_timeout = %L', [
-      config.applicationRole.username,
-      deriveTransactionTimeoutSetting(config.transactionTimeoutMs),
-    ]);
+    const timeoutSetting = deriveTransactionTimeoutSetting(config.transactionTimeoutMs);
+    const versionResult = await db.query<{ server_version_num?: unknown }>(
+      "SELECT current_setting('server_version_num')::int AS server_version_num",
+    );
+    const serverVersionNum = parseServerVersionNum(
+      versionResult.rows[0]?.server_version_num,
+    );
+    if (
+      serverVersionNum === undefined ||
+      serverVersionNum >= POSTGRES_TRANSACTION_TIMEOUT_MIN_VERSION
+    ) {
+      await executeFormatted(db, 'ALTER ROLE %I SET transaction_timeout = %L', [
+        config.applicationRole.username,
+        timeoutSetting,
+      ]);
+    } else {
+      await executeFormatted(db, 'ALTER ROLE %I SET statement_timeout = %L', [
+        config.applicationRole.username,
+        timeoutSetting,
+      ]);
+      await executeFormatted(
+        db,
+        'ALTER ROLE %I SET idle_in_transaction_session_timeout = %L',
+        [config.applicationRole.username, timeoutSetting],
+      );
+    }
   }
   await grantDatabaseAccess(db, config.migrationRole.username, true);
   await grantDatabaseAccess(db, config.applicationRole.username, false);

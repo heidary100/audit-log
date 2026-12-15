@@ -61,7 +61,7 @@ flowchart LR
     Verifier -->|"writes signed attestation (0750)"| SharedVol["audit-policy-attestations / challenges"]
     SharedVol -->|":ro attestation read"| Consumer
 
-    Migrate["centeralize-admin-logs-migrate (one-shot profile: migrate)"] -->|"DDL via audit_migrator"| PG[("PostgreSQL 17+")]
+    Migrate["centeralize-admin-logs-migrate (one-shot profile: migrate)"] -->|"DDL via audit_migrator"| PG[("PostgreSQL 16+")]
     API -->|"SELECT via audit_app"| PG
     Consumer -->|"INSERT / SELECT via audit_app"| PG
   end
@@ -88,7 +88,7 @@ flowchart LR
    - Base runtime images pinned cleanly (`node:24.21.0-bookworm-slim`), pnpm `12.17.0` cached under world-readable `COREPACK_HOME=/usr/local/share/corepack` for non-root UIDs under `read_only: true`.
    - All 4 workload images built from the **same source Git commit** and tagged consistently (e.g. `${CI_REGISTRY_IMAGE}/audit-<workload>:<COMMIT_SHA>`).
 2. **External Services (DevOps / Identity Owned):**
-   - **PostgreSQL 17+** (baseline tested `18.7`) on `audit_network` with dedicated database (`audit_logs`) and backup/snapshot policy (`T7`/`R-03`).
+   - **PostgreSQL 16+** (PG 17+ enforces `transaction_timeout`; PG 16 enforces both `statement_timeout` and `idle_in_transaction_session_timeout`) on `audit_network` with dedicated database (`audit_logs`) and backup/snapshot policy (`T7`/`R-03`).
    - **RabbitMQ `4.4.1-management`** on `audit_network` (`stream_queue` enabled, `max_message_size = 1048576` configured on broker, internal read-only management HTTP user for `verifier`). See [Section E](#e-rabbitmq-setup--contract).
    - **Keycloak** at `https://auth.example.com` with dedicated staging/production realm, confidential/public client setup, audience mapper, and scoped role(s). See [Section G](#g-keycloak-setup).
    - **Reverse Proxy / TLS (Nginx):** Routes staging origins (`audit.example.com` → console `:8080`, `api.audit.example.com` → api `:3100`; production `audit.example.com` / `api.audit.example.com`), enforces TLS, and blocks public access to `/metrics`, port `3101`, port `3102`, `15672`, and `15692`.
@@ -118,7 +118,7 @@ Protected, environment-scoped GitLab CI/CD file-content variables map one-to-one
 | `STAGING_VERIFIER_ENV` | `PRODUCTION_VERIFIER_ENV` | `verifier.env` | Verifier runtime env (`POLICY_ATTESTATION_MANAGEMENT_*`, `POLICY_ATTESTATION_KEY_ID`, `POLICY_ATTESTATION_EXPECTED_POLICY_FINGERPRINT`, `POLICY_ATTESTATION_*`) |
 | `STAGING_CONSOLE_ENV` | `PRODUCTION_CONSOLE_ENV` | `console.env` | Console **runtime** env only (`KEYCLOAK_ORIGIN`; `HOST`/`PORT`/`API_UPSTREAM` are set by Compose) |
 | `STAGING_MIGRATE_ENV` | `PRODUCTION_MIGRATE_ENV` | `migrate.env` | One-shot migration env (`DATABASE_MIGRATION_URL` using `audit_migrator` only) |
-| `VITE_*` build-args | `VITE_*` build-args | *(Docker build args)* | Baked at Console image build time only (`VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM`, `VITE_KEYCLOAK_CLIENT_ID`, `VITE_API_BASE_URL=""`, `VITE_AUTH_DISABLED=false`) |
+| `STAGING_VITE_KEYCLOAK_URL`, `STAGING_VITE_KEYCLOAK_REALM`, `STAGING_VITE_KEYCLOAK_CLIENT_ID` | `PRODUCTION_VITE_KEYCLOAK_URL`, `PRODUCTION_VITE_KEYCLOAK_REALM`, `PRODUCTION_VITE_KEYCLOAK_CLIENT_ID` | *(Docker build args)* | Baked at Console image build time only (`VITE_API_BASE_URL=""` and `VITE_AUTH_DISABLED=false` are passed by `deploy-templates`) |
 
 ### 1. API (`api.env`) & Consumer (`consumer.env`) Runtime Variables (`apps/api/src/config/env.validation.ts`, `oidc-config-guards.ts`)
 
@@ -185,7 +185,7 @@ Protected, environment-scoped GitLab CI/CD file-content variables map one-to-one
 | `QUERY_RATE_LIMIT_MAX_KEYS` | **Req (Prod numeric)** | API | Runtime | No | Integer `1..1000000` | `10000` | App / DevOps | Explicit production numeric error |
 | `BATCH_STALE_AFTER_SECONDS` | **Req (Prod numeric)** | API | Runtime | No | Integer `>= 1` | `3600` | App Owner | Explicit production numeric error |
 | `INGEST_VISIBILITY_LAG_SECONDS` | **Req (Prod numeric)** | API, Consumer | Runtime | No | Integer `>= 1`; `lag * 1000` MUST be **strictly `>`** `INGEST_TRANSACTION_TIMEOUT_MS` | `30` | App Owner | Explicit production numeric error / `strictly greater` |
-| `INGEST_TRANSACTION_TIMEOUT_MS` | **Req (Prod numeric)** | API, Consumer, DB Bootstrap | Runtime | No | Integer `>= 1`; strictly `< lag * 1000`; must match `SHOW transaction_timeout` on `audit_app` | `25000` | App / DevOps | Explicit production numeric / DB startup mismatch abort |
+| `INGEST_TRANSACTION_TIMEOUT_MS` | **Req (Prod numeric)** | API, Consumer, DB Bootstrap | Runtime | No | Integer `>= 1`; strictly `< lag * 1000`; must match `transaction_timeout` (PG 17+) or `statement_timeout` + `idle_in_transaction_session_timeout` (PG 16) on `audit_app` | `25000` | App / DevOps | Explicit production numeric / DB startup mismatch abort |
 | `ENABLE_HSTS` | Opt (`false`) | API | Runtime | No | `'true'\|'false'` (note: Nginx TLS termination typically adds HSTS externally) | `false` | DevOps | `ENABLE_HSTS must be true or false` |
 
 ### 2. Verifier (`verifier.env`) & Consumer Attestation Variables (`policy-attestation-runtime-config.ts`)
@@ -479,7 +479,7 @@ Detailed operational reference: [`docs/deployment/database-migrations.md`](docs/
    - `DATABASE_BOOTSTRAP_URL` (superuser / `CREATEROLE`): runs `db:bootstrap` once per database (`never` in runtime `.env` files).
    - `audit_migrator` (`DATABASE_MIGRATION_URL`): schema/DDL owner for `prisma migrate deploy` & `db:status` (`CREATEDB` refused in `NODE_ENV=production`; `selectPrismaDatasourceUrl` never falls back to `DATABASE_URL`).
    - `audit_app` (`DATABASE_URL`): least-privilege runtime (`USAGE` on schema/enums, `SELECT, INSERT` on `audit_events` & `ingestion_rejections`, sequence `USAGE, SELECT`; **zero** `UPDATE`/`DELETE`/`TRUNCATE`/`DDL`).
-2. **PostgreSQL 17+ `transaction_timeout` requirement:** `db:bootstrap` sets `ALTER ROLE audit_app SET transaction_timeout = '<INGEST_TRANSACTION_TIMEOUT_MS>ms'`. Both `api` and `consumer` verify `SHOW transaction_timeout` at startup and fail closed if `0`, unset, or `>= INGEST_VISIBILITY_LAG_SECONDS * 1000`.
+2. **PostgreSQL timeout requirement (PG 16+):** On PostgreSQL 17+, `db:bootstrap` sets `ALTER ROLE audit_app SET transaction_timeout = '<INGEST_TRANSACTION_TIMEOUT_MS>ms'`; on PostgreSQL 16 (where `transaction_timeout` does not exist), `db:bootstrap` sets both `statement_timeout` and `idle_in_transaction_session_timeout` to `<INGEST_TRANSACTION_TIMEOUT_MS>ms` (bounding statements and idle gaps separately; full cumulative transaction wall-clock capping remains PG 17+ per `R-09`). Both `api` and `consumer` verify the live role setting(s) at startup and fail closed if `0`, unset, or `> INGEST_TRANSACTION_TIMEOUT_MS`.
 3. **Never** run migrations in `api` or `consumer` startup. Execute one-shot in strict order:
    1. **Verify backup/snapshot** (`T7`/`R-03`).
    2. **Load operator credentials safely from `chmod 600` env files** (never pass DB URLs or passwords inline in CLI history/`ps` args):
@@ -502,7 +502,7 @@ Detailed operational reference: [`docs/deployment/database-migrations.md`](docs/
    5. **Verify post-migration state (as `audit_migrator` / `audit_app`):**
       - `pnpm -C apps/api db:status` (with `migrate.env` sourced) reports all 3 migrations (`20261207120000_init`, `20261207193000_add_batch_query_index`, `20261208010000_add_batch_null_check`) applied.
       - Drift check (`(cd apps/api && pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script)` with `migrate.env` sourced) prints `-- This is an empty migration.`.
-      - As `audit_app`, `SHOW transaction_timeout;` matches `< INGEST_VISIBILITY_LAG_SECONDS * 1000` (e.g. `25s`).
+      - As `audit_app`, `SHOW transaction_timeout;` (PG 17+) or both `SHOW statement_timeout;` and `SHOW idle_in_transaction_session_timeout;` (PG 16) match `< INGEST_VISIBILITY_LAG_SECONDS * 1000` (e.g. `25s`).
 
 ---
 
@@ -590,7 +590,7 @@ docker compose -f docker-compose.production.yml run --rm --no-deps --entrypoint 
 Execute all **13** smoke checks on staging **while `AUDIT_MIRROR_ENABLED=false`** on the pilot producer:
 
 1. **API health & readiness:** `curl -sS https://api.audit.example.com/health/live` & `/health/ready` return `200 {"status":"ok"}`.
-2. **PostgreSQL connectivity:** `/health/ready` `200` proves `SELECT 1` succeeds as `audit_app`, and `SHOW transaction_timeout` check succeeded at startup.
+2. **PostgreSQL connectivity:** `/health/ready` `200` proves `SELECT 1` succeeds as `audit_app`, and runtime timeout verification succeeded at startup.
 3. **RabbitMQ connection & quorum type:** `rabbitmqctl list_queues name type arguments` (or internal Management UI) confirms `audit.events.ingest` and `audit.events.dlq` exist as type `quorum` with `x-dead-letter-strategy: at-least-once`.
 4. **Verifier readiness & attestation:** `docker compose ... exec centeralize-admin-logs-verifier node -e "fetch('http://127.0.0.1:3102/health/ready').then(r=>process.exit(r.ok?0:1))"` exits `0`; verifier stdout shows `"result":"success"` attestation entries without secrets.
 5. **Consumer readiness & subscription:** `docker compose ... exec centeralize-admin-logs-consumer node -e "fetch('http://127.0.0.1:3101/health/ready').then(r=>process.exit(r.ok?0:1))"` exits `0`; RabbitMQ shows `1` consumer on `audit.events.ingest` connected as `audit-consumer-staging`.
@@ -650,7 +650,7 @@ Execute all **13** smoke checks on staging **while `AUDIT_MIRROR_ENABLED=false`*
   - [ ] Pin `platform/deploy-templates` ref in `.gitlab-ci.yml` to an immutable SHA/tag and wire 4-image registry push/deploy pipeline (full `COMMIT_SHA`).
   - [ ] Confirm staging RabbitMQ `<STAGING_VHOST>` (`/` vs. `centeralize-admin-logs`), create `<STAGING_VHOST>` if non-default, verify `stream_queue` enabled & `max_message_size = 1048576`, provision external `audit-policy-verifier` (`monitoring` tag + `^$`/`^$`/`^$`), run `broker:bootstrap`, `broker:policy:apply init`, and `verifier:fingerprint`.
   - [ ] Provision external `audit_network`, Nginx/TLS vhosts (`audit.example.com`, `api.audit.example.com`), firewall blocking public `15672`/`15692`/`3101`/`3102`/`/metrics`.
-  - [ ] Provision PostgreSQL 17+ (`db:bootstrap`, verified backup policy `T7`, `migrate.env` with `DATABASE_MIGRATION_URL`).
+  - [ ] Provision PostgreSQL 16+ (`db:bootstrap`, verified backup policy `T7`, `migrate.env` with `DATABASE_MIGRATION_URL`).
   - [ ] Provision staging Ed25519 key (`/srv/centeralize-admin-logs/keys/verifier-private.pem` `0400` `10003:10000`, root-owned `/srv/centeralize-admin-logs/keys/keyring.json` `0:10000` `0440`/`0640` inside `0750` `0:10000` dir), one-time `verifier:sequence:init`, `consumer:state:init`, and isolated `*.env` files (`STAGING_*`/`PRODUCTION_*`).
 - **Application Owner:**
   - [ ] Approve final candidate commit on `master` and staging merge/deployment timing.

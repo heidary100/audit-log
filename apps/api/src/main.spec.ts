@@ -10,7 +10,9 @@ const mocks = vi.hoisted(() => {
     }
     return undefined;
   });
-  const queryRaw = vi.fn(async () => [{ transaction_timeout: '25s' }]);
+  const queryRaw = vi.fn(
+    async (): Promise<Array<Record<string, unknown>>> => [{ transaction_timeout: '25s' }],
+  );
   const provider = {
     get: configGet,
     $queryRaw: queryRaw,
@@ -140,13 +142,24 @@ describe('bootstrap (main.ts)', () => {
     );
   });
 
-  it('verifies the PostgreSQL transaction_timeout at startup', async () => {
+  it('verifies PostgreSQL timeout settings at startup (PG 17+ and PG 16)', async () => {
     await bootstrap();
     expect(mocks.queryRaw).toHaveBeenCalledOnce();
     const call = mocks.queryRaw.mock.calls[0] as unknown as
       | [{ strings: string[] }]
       | undefined;
-    expect(call?.[0]).toMatchObject({ strings: ['SHOW transaction_timeout'] });
+    expect(call?.[0]?.strings?.[0]).toContain("current_setting('server_version_num')");
+    expect(call?.[0]?.strings?.[0]).toContain("current_setting('transaction_timeout', true)");
+
+    mocks.queryRaw.mockResolvedValueOnce([
+      {
+        server_version_num: 160_004,
+        transaction_timeout: null,
+        statement_timeout: '25s',
+        idle_in_transaction_session_timeout: '25s',
+      },
+    ]);
+    await expect(bootstrap()).resolves.toBeUndefined();
   });
 
   it('fails startup when PostgreSQL reports a disabled transaction_timeout', async () => {
