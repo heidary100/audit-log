@@ -1,11 +1,9 @@
-# Owner-provided deployment template include. This project pins the include ref
-# to `main` as provided. The template content could not be inspected from this
-# environment without GitLab credentials; the moving `main` ref should be
-# replaced with an immutable commit/tag for reproducible deployments
-# (DevOps/owner question). This repository does not deploy.
+# Owner-provided deployment template include, pinned to the verified immutable
+# 4-workload commit (`api`, `consumer`, `verifier`, `console`, `migrate`) in
+# `platform/deploy-templates`.
 include:
   - project: 'platform/deploy-templates'
-    ref: v1.3.0
+    ref: 0000000061b0003c3f89d06e7156649ae2b26e76
     file: '/deployments/centeralize-admin-logs.yml'
 
 # Admin Audit Logging Service — CI skeleton (M1 foundation).
@@ -24,14 +22,18 @@ include:
 # (Prisma 7 requires a datasource URL in prisma.config.ts); CI never connects.
 
 stages:
+  - security
   - install
   - typecheck
   - test
   - contract
   - lint
+  - build
+  - scan
+  - deploy
 
 variables:
-  DATABASE_URL: postgresql://ci:ci-placeholder@127.0.0.1:5433/audit_logs
+  DATABASE_URL: postgresql://localhost:5432/prisma_generate
 
 default:
   image: node:24-alpine
