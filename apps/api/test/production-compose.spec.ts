@@ -14,10 +14,10 @@ const PLACEHOLDER_ENV: Record<string, string> = {
   VERIFIER_IMAGE: 'registry.example.invalid/audit-verifier:0.1.0',
   CONSUMER_IMAGE: 'registry.example.invalid/audit-consumer:0.1.0',
   CONSOLE_IMAGE: 'registry.example.invalid/audit-console:0.1.0',
-  AUDIT_READ_POLICY_HOST_PATH: '/etc/audit/read-policy.json',
-  AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH: '/etc/audit/verifier/private.pem',
-  AUDIT_PUBLIC_KEYRING_HOST_PATH: '/etc/audit/keys/keyring.json',
-  PRODUCER_REGISTRY_HOST_PATH: '/etc/audit/producer-registry.json',
+  AUDIT_READ_POLICY_HOST_PATH: '/srv/centeralize-admin-logs/config/read-policy.json',
+  AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH: '/srv/centeralize-admin-logs/keys/verifier-private.pem',
+  AUDIT_PUBLIC_KEYRING_HOST_PATH: '/srv/centeralize-admin-logs/keys/keyring.json',
+  PRODUCER_REGISTRY_HOST_PATH: '/srv/centeralize-admin-logs/config/producer-registry.json',
 };
 
 function composeProductionJson(extraEnv: Record<string, string> = {}) {

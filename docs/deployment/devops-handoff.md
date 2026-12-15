@@ -53,8 +53,9 @@ split or an external secret manager; never bake secrets into images.
   consumer acceptance-state path, expected binding/fingerprint, replica ID.
 - **Never in the consumer:** private key, verifier sequence/lock, management
   credential, operator audit file.
-- **Console build args:** only public OIDC/API values; no client secret/token.
-- **Console runtime:** `API_UPSTREAM`, `KEYCLOAK_ORIGIN`, `PORT`, `HOST`.
+- **Console build args:** only public OIDC/API values (`VITE_*`); no client secret/token.
+- **Console runtime (`console.env`):** `API_UPSTREAM`, `KEYCLOAK_ORIGIN`, `PORT`, `HOST`.
+- **GitLab CI env-file mapping (`platform/deploy-templates`):** protected, environment-scoped CI variables map to per-workload runtime env files (`STAGING_ENV`/`PRODUCTION_ENV` → `api.env`, `STAGING_CONSUMER_ENV`/`PRODUCTION_CONSUMER_ENV` → `consumer.env`, `STAGING_VERIFIER_ENV`/`PRODUCTION_VERIFIER_ENV` → `verifier.env`, `STAGING_CONSOLE_ENV`/`PRODUCTION_CONSOLE_ENV` → `console.env`, `STAGING_MIGRATE_ENV`/`PRODUCTION_MIGRATE_ENV` → `migrate.env` with `DATABASE_MIGRATION_URL` as `audit_migrator`).
 
 The full environment inventory is in the two component handoff documents. The
 verifier also needs the read-only probe policy settings (`MANAGED_*`,
@@ -71,9 +72,11 @@ substitute for the owner decision.
 | `/var/lib/audit/attestations` | verifier `10003:10000` | `2750` | verifier writes; consumer group-reads |
 | `/var/lib/audit/consumer` | consumer `10002:10000` | `0700` | `lastAcceptedSequence` (`0600` file) |
 | `/var/lib/audit/verifier` | verifier `10003:10000` | `0700` | durable sequence + exclusive lock |
-| `/var/lib/audit/keys` | root:root (`0:0`) or `0:10000` | `0755` / `0750` | operator-mounted public keyring parent (must not be group/world writable) |
-| `/var/lib/audit/verifier/private.pem` | verifier `10003:10000` | `0400`/`0600` | Ed25519 private key (verifier-only parent) |
-| `/var/lib/audit/keys/keyring.json` | root (`0:10000` or `0:0`) | `0640`/`0440`/`0644`/`0444` | public keyring; root-owned in distinct-UID mode (UID `10002`/`10003` and `0400`/`0600` refused); mounted `:ro` |
+| `/var/lib/audit/keys` | root:root (`0:0`) or `0:10000` | `0755` / `0750` | host `/srv/centeralize-admin-logs/keys`; operator-mounted public keyring parent (must not be group/world writable) |
+| `/var/lib/audit/verifier/private.pem` | verifier `10003:10000` | `0400`/`0600` | host `/srv/centeralize-admin-logs/keys/verifier-private.pem`; Ed25519 private key (verifier-only parent/mount) |
+| `/var/lib/audit/keys/keyring.json` | root (`0:10000` or `0:0`) | `0640`/`0440`/`0644`/`0444` | host `/srv/centeralize-admin-logs/keys/keyring.json`; public keyring root-owned in distinct-UID mode (UID `10002`/`10003` and `0400`/`0600` refused); mounted `:ro` |
+| `/etc/audit/read-policy.json` | `0:0` or `10001:10000` | `0644`/`0640` | host `/srv/centeralize-admin-logs/config/read-policy.json`; API-only scoped read policy mounted `:ro` |
+| `/etc/audit/producer-registry.json` | `0:0` or `10002:10000` | `0644`/`0640` | host `/srv/centeralize-admin-logs/config/producer-registry.json`; Consumer-only producer registry mounted `:ro` |
 
 An operator-provisioned mount must preserve these owners/modes. Startup fails
 closed on any mismatch. Distinct UIDs are mandatory in production; same-uid mode

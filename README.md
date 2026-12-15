@@ -93,7 +93,7 @@ flowchart LR
    - **Keycloak** at `https://auth.example.com` with dedicated staging/production realm, confidential/public client setup, audience mapper, and scoped role(s). See [Section G](#g-keycloak-setup).
    - **Reverse Proxy / TLS (Nginx):** Routes staging origins (`audit.example.com` → console `:8080`, `api.audit.example.com` → api `:3100`; production `audit.example.com` / `api.audit.example.com`), enforces TLS, and blocks public access to `/metrics`, port `3101`, port `3102`, `15672`, and `15692`.
 3. **Host Config / Key Files & State Directories:**
-   - `/etc/audit/read-policy.json`, `/etc/audit/producer-registry.json`, `/var/lib/audit/verifier/private.pem`, `/var/lib/audit/keys/keyring.json`, plus initialized `sequence.json` and `accepted.json` in persistent Docker volumes (see [Secret & Config File Mounts](#secret-and-config-file-mounts)).
+   - Server host files under `/srv/centeralize-admin-logs/config/{read-policy.json,producer-registry.json}` and `/srv/centeralize-admin-logs/keys/{keyring.json,verifier-private.pem}` bind-mounted into container paths `/etc/audit/read-policy.json`, `/etc/audit/producer-registry.json`, `/var/lib/audit/keys/keyring.json`, and `/var/lib/audit/verifier/private.pem`, plus initialized `sequence.json` and `accepted.json` in persistent Docker volumes (see [Secret & Config File Mounts](#secret-and-config-file-mounts)).
 
 ---
 
@@ -106,6 +106,19 @@ Workload environment validation is strictly **workload-scoped**:
 - `centeralize-admin-logs-console` bakes `VITE_*` variables into the static browser JS bundle at **image build time**; runtime `server.mjs` reads only `HOST`, `PORT`, `API_UPSTREAM`, and `KEYCLOAK_ORIGIN`.
 
 > **Critical Vite Build-Time Warning:** Setting `VITE_KEYCLOAK_*` only in `console.env` at container runtime has **no effect** on the compiled React application in `audit-console`. Every `VITE_*` variable MUST be passed as `--build-arg` when building `apps/console/Dockerfile.production`.
+
+### GitLab CI Variable → Workload Env File Mapping (`platform/deploy-templates`)
+
+Protected, environment-scoped GitLab CI/CD file-content variables map one-to-one onto the five Compose env files (Compose already overrides `NODE_ENV`, `HOST`, `PORT`, `API_UPSTREAM`, and fixed container file paths):
+
+| Staging CI Variable | Production CI Variable | Target Env File | Contents / Scope |
+|---|---|---|---|
+| `STAGING_ENV` | `PRODUCTION_ENV` | `api.env` | API runtime env (`DEPLOYMENT_ENVIRONMENT`, `DATABASE_URL`, `KEYCLOAK_*`, `AUDIT_CURSOR_*`, `INGEST_*`, `QUERY_RATE_LIMIT_*`, `BATCH_*`) |
+| `STAGING_CONSUMER_ENV` | `PRODUCTION_CONSUMER_ENV` | `consumer.env` | Consumer runtime env (`DEPLOYMENT_ENVIRONMENT`, `DATABASE_URL`, `AMQP_CONSUMER_*`, `RABBITMQ_*`, `REJECTION_STORE_*`, `INGEST_*`, `POLICY_ATTESTATION_*` shared/consumer) |
+| `STAGING_VERIFIER_ENV` | `PRODUCTION_VERIFIER_ENV` | `verifier.env` | Verifier runtime env (`POLICY_ATTESTATION_MANAGEMENT_*`, `POLICY_ATTESTATION_KEY_ID`, `POLICY_ATTESTATION_EXPECTED_POLICY_FINGERPRINT`, `POLICY_ATTESTATION_*`) |
+| `STAGING_CONSOLE_ENV` | `PRODUCTION_CONSOLE_ENV` | `console.env` | Console **runtime** env only (`KEYCLOAK_ORIGIN`; `HOST`/`PORT`/`API_UPSTREAM` are set by Compose) |
+| `STAGING_MIGRATE_ENV` | `PRODUCTION_MIGRATE_ENV` | `migrate.env` | One-shot migration env (`DATABASE_MIGRATION_URL` using `audit_migrator` only) |
+| `VITE_*` build-args | `VITE_*` build-args | *(Docker build args)* | Baked at Console image build time only (`VITE_KEYCLOAK_URL`, `VITE_KEYCLOAK_REALM`, `VITE_KEYCLOAK_CLIENT_ID`, `VITE_API_BASE_URL=""`, `VITE_AUTH_DISABLED=false`) |
 
 ### 1. API (`api.env`) & Consumer (`consumer.env`) Runtime Variables (`apps/api/src/config/env.validation.ts`, `oidc-config-guards.ts`)
 
@@ -232,32 +245,125 @@ Workload environment validation is strictly **workload-scoped**:
 
 ### Secret and Config File Mounts
 
-Every file mounted in `docker-compose.production.yml` lives outside the container image:
+Every host file mounted in [`docker-compose.production.yml`](docker-compose.production.yml) lives on the server under `/srv/centeralize-admin-logs/` outside container images and maps to the fixed in-container path below:
 
-| Host Env Variable | Container Mount Path | Workload(s) | Required Owner (`UID:GID`) | Mode | Example / Initialization |
-|---|---|---|---|---|---|
-| `AUDIT_READ_POLICY_HOST_PATH` | `/etc/audit/read-policy.json:ro` | `api` only | `0:0` or `10001:10000` (readable by UID `10001`) | `0644` (or `0640` grp `10000`) | Model after [`config/audit-read-policy.example.json`](config/audit-read-policy.example.json); never name `.example.` in prod |
-| `PRODUCER_REGISTRY_HOST_PATH` | `/etc/audit/producer-registry.json:ro` | `consumer` only | `0:0` or `10002:10000` (readable by UID `10002`) | `0644` (or `0640` grp `10000`) | Model after [`config/producer-registry.staging.example.json`](config/producer-registry.staging.example.json) (`"developmentOnly": false`) |
-| `AUDIT_PUBLIC_KEYRING_HOST_PATH` | `/var/lib/audit/keys/keyring.json:ro` | `verifier`, `consumer` | **`0:10000` (`root:audit`) or `0:0`** (in distinct-UID mode UID `10002`/`10003` & parent non-root owners are **refused**) | **`0640`/`0440` (`0:10000`) or `0644`/`0444` (`0:0`)** (`0400`/`0600` **refused**) | Ed25519 SPKI public key JSON `{ "keys": [{ "keyId": "<KEY_ID>", "publicKeyPem": "..." }] }` (`FILE_OWNER`/`FILE_MODE` fail-closed) |
-| `AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH` | `/var/lib/audit/verifier/private.pem:ro` | **`verifier` ONLY** | `10003:10000` (`verifier`) inside `0700` dir | `0400` / `0600` | Staging Ed25519 PKCS#8 private key generated on trusted admin host (see below) |
-| Named vol `audit-policy-challenges` | `/var/lib/audit/challenges` | `consumer` (`rw`), `verifier` (`rw`) | `10002:10000` (`consumer:audit`) | `2770` | Pre-created in `Dockerfile.production` |
-| Named vol `audit-policy-attestations` | `/var/lib/audit/attestations` (`:ro` on consumer) | `verifier` (`rw`), `consumer` (`ro`) | `10003:10000` (`verifier:audit`) | `2750` | Pre-created in `Dockerfile.production` |
-| Named vol `audit-policy-verifier` | `/var/lib/audit/verifier` | **`verifier` ONLY** | `10003:10000` (`verifier:audit`) | `0700` | Initialize `sequence.json` via `verifier:sequence:init --confirm` |
-| Named vol `audit-policy-consumer` | `/var/lib/audit/consumer` | **`consumer` ONLY** | `10002:10000` (`consumer:audit`) | `0700` | Initialize `accepted.json` via `consumer:state:init --confirm` |
+| Host Env Variable | Server Host Path | Container Mount Path | Workload(s) | Required Owner (`UID:GID`) | Mode | Example / Initialization |
+|---|---|---|---|---|---|---|
+| `AUDIT_READ_POLICY_HOST_PATH` | `/srv/centeralize-admin-logs/config/read-policy.json` | `/etc/audit/read-policy.json:ro` | `api` only | `0:0` or `10001:10000` (readable by UID `10001`) | `0644` (or `0640` grp `10000`) | Model after [`config/audit-read-policy.example.json`](config/audit-read-policy.example.json); never name `.example.` in prod |
+| `PRODUCER_REGISTRY_HOST_PATH` | `/srv/centeralize-admin-logs/config/producer-registry.json` | `/etc/audit/producer-registry.json:ro` | `consumer` only | `0:0` or `10002:10000` (readable by UID `10002`) | `0644` (or `0640` grp `10000`) | Model after [`config/producer-registry.staging.example.json`](config/producer-registry.staging.example.json) (`"developmentOnly": false`) |
+| `AUDIT_PUBLIC_KEYRING_HOST_PATH` | `/srv/centeralize-admin-logs/keys/keyring.json` | `/var/lib/audit/keys/keyring.json:ro` | `verifier`, `consumer` | **`0:10000` (`root:audit`) or `0:0`** (in distinct-UID mode UID `10002`/`10003` & parent non-root owners are **refused**) | **`0640`/`0440` (`0:10000`) or `0644`/`0444` (`0:0`)** (`0400`/`0600` **refused**) | Ed25519 SPKI public key JSON `{ "keys": [{ "keyId": "<KEY_ID>", "publicKeyPem": "..." }] }` (`FILE_OWNER`/`FILE_MODE` fail-closed) |
+| `AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH` | `/srv/centeralize-admin-logs/keys/verifier-private.pem` | `/var/lib/audit/verifier/private.pem:ro` | **`verifier` ONLY** | `10003:10000` (`verifier`) inside `0700` dir | `0400` / `0600` | Staging Ed25519 PKCS#8 private key generated on trusted admin host (see below) |
+| Named vol `audit-policy-challenges` | *(Docker named volume)* | `/var/lib/audit/challenges` | `consumer` (`rw`), `verifier` (`rw`) | `10002:10000` (`consumer:audit`) | `2770` | Pre-created in `Dockerfile.production` |
+| Named vol `audit-policy-attestations` | *(Docker named volume)* | `/var/lib/audit/attestations` (`:ro` on consumer) | `verifier` (`rw`), `consumer` (`ro`) | `10003:10000` (`verifier:audit`) | `2750` | Pre-created in `Dockerfile.production` |
+| Named vol `audit-policy-verifier` | *(Docker named volume)* | `/var/lib/audit/verifier` | **`verifier` ONLY** | `10003:10000` (`verifier:audit`) | `0700` | Initialize `sequence.json` via `verifier:sequence:init --confirm` |
+| Named vol `audit-policy-consumer` | *(Docker named volume)* | `/var/lib/audit/consumer` | **`consumer` ONLY** | `10002:10000` (`consumer:audit`) | `0700` | Initialize `accepted.json` via `consumer:state:init --confirm` |
 
 Generate the staging Ed25519 keypair + keyring (staging non-production key only, recorded with `POLICY_ATTESTATION_T14_DECISION_REFERENCE`):
 
 ```bash
+install -d -m 0750 -o 0 -g 10000 /srv/centeralize-admin-logs/keys
+install -d -m 0755 -o 0 -g 0 /srv/centeralize-admin-logs/config
 umask 077
-openssl genpkey -algorithm ED25519 -out private.pem
-openssl pkey -in private.pem -pubout -out public.pem
-# Build keyring.json containing keyId (matching POLICY_ATTESTATION_KEY_ID) and exact PEM string of public.pem:
-node -e 'const fs=require("node:fs"); console.log(JSON.stringify({keys:[{keyId:process.argv[1], publicKeyPem:fs.readFileSync("public.pem","utf8")}]}, null, 2));' "staging-verifier-1" > keyring.json
-chown 10003:10000 private.pem && chmod 0400 private.pem
-# Must be root-owned (uid 0) and group-readable by GID 10000 (or world-readable 0444/0644 if uid:gid=0:0); parent dir must also be root-owned and not group/world writable (0750 0:10000 or 0755 0:0):
-chown 0:10000 keyring.json && chmod 0440 keyring.json
-rm -f public.pem
+openssl genpkey -algorithm ED25519 -out /srv/centeralize-admin-logs/keys/verifier-private.pem
+openssl pkey -in /srv/centeralize-admin-logs/keys/verifier-private.pem -pubout -out /tmp/verifier-public.pem
+# Build keyring.json containing keyId (matching POLICY_ATTESTATION_KEY_ID) and exact PEM string:
+node -e 'const fs=require("node:fs"); console.log(JSON.stringify({keys:[{keyId:process.argv[1], publicKeyPem:fs.readFileSync("/tmp/verifier-public.pem","utf8")}]}, null, 2));' "staging-verifier-1" > /srv/centeralize-admin-logs/keys/keyring.json
+chown 10003:10000 /srv/centeralize-admin-logs/keys/verifier-private.pem && chmod 0400 /srv/centeralize-admin-logs/keys/verifier-private.pem
+# Must be root-owned (uid 0) and group-readable by GID 10000 (or world-readable 0444/0644 if uid:gid=0:0); /srv/centeralize-admin-logs/keys must also be root-owned and not group/world writable:
+chown 0:10000 /srv/centeralize-admin-logs/keys/keyring.json && chmod 0440 /srv/centeralize-admin-logs/keys/keyring.json
+rm -f /tmp/verifier-public.pem
 ```
+
+### Staging/Production `.env` File Templates (Placeholder Values Only)
+
+These templates list the exact workload-scoped keys expected in the GitLab CI variables (`STAGING_*` / `PRODUCTION_*`). Keys already fixed by [`docker-compose.production.yml`](docker-compose.production.yml) (`NODE_ENV`, `HOST`, `PORT`, `API_UPSTREAM`, `AUDIT_READ_SCOPE`, `AUDIT_READ_POLICY_FILE`, `PRODUCER_REGISTRY_FILE`, `CONSUMER_METRICS_*`, `POLICY_ATTESTATION_SAME_UID`, UIDs, and container file/volume paths) are omitted here unless noted:
+
+<details>
+<summary>Copy-paste templates for <code>migrate.env</code>, <code>api.env</code>, <code>consumer.env</code>, <code>verifier.env</code>, and <code>console.env</code></summary>
+
+```dotenv
+# === migrate.env (STAGING_MIGRATE_ENV / PRODUCTION_MIGRATE_ENV) ===
+DATABASE_MIGRATION_URL=postgresql://audit_migrator:<SECRET>@<DB_HOST>:5432/audit_logs?schema=public
+
+# === console.env (STAGING_CONSOLE_ENV / PRODUCTION_CONSOLE_ENV) ===
+# Compose sets HOST=0.0.0.0, PORT=8080, API_UPSTREAM=http://centeralize-admin-logs-api:3100.
+# Set VITE_KEYCLOAK_* at Console image build time via --build-arg, not here.
+KEYCLOAK_ORIGIN=https://auth.example.com
+
+# === api.env (STAGING_ENV / PRODUCTION_ENV) ===
+DEPLOYMENT_ENVIRONMENT=staging
+DATABASE_URL=postgresql://audit_app:<SECRET>@<DB_HOST>:5432/audit_logs?schema=public
+DB_BOOTSTRAP_CREATEDB=false
+KEYCLOAK_ISSUER_URL=https://auth.example.com/realms/<REALM>
+KEYCLOAK_CLIENT_ID=<STAGING_API_CLIENT_ID>
+KEYCLOAK_AUDIENCE=<STAGING_API_AUDIENCE>
+KEYCLOAK_ROLE_SOURCE=realm
+KEYCLOAK_AUDIT_READ_ROLE=<NON_DEFAULT_ROLE_LABEL>
+KEYCLOAK_TOKEN_TYPE=Bearer
+KEYCLOAK_JWKS_URI=https://auth.example.com/realms/<REALM>/protocol/openid-connect/certs
+KEYCLOAK_HTTP_TIMEOUT_MS=5000
+KEYCLOAK_JWKS_CACHE_MAX_AGE_SECONDS=300
+KEYCLOAK_CLOCK_TOLERANCE_SECONDS=10
+KEYCLOAK_ALLOWED_ALGORITHMS=RS256
+AUDIT_SYNTHETIC_DATA_ONLY=false
+AUDIT_CURSOR_HMAC_KEY=<BASE64_32_BYTES>
+AUDIT_CURSOR_ACTIVE_KEY_ID=staging-cursor-1
+AUDIT_CURSOR_TTL_SECONDS=900
+QUERY_RATE_LIMIT_WINDOW_SECONDS=60
+QUERY_RATE_LIMIT_MAX_REQUESTS=120
+QUERY_RATE_LIMIT_MAX_KEYS=10000
+BATCH_STALE_AFTER_SECONDS=3600
+INGEST_VISIBILITY_LAG_SECONDS=30
+INGEST_TRANSACTION_TIMEOUT_MS=25000
+ENABLE_HSTS=false
+
+# === consumer.env (STAGING_CONSUMER_ENV / PRODUCTION_CONSUMER_ENV) ===
+DEPLOYMENT_ENVIRONMENT=staging
+DATABASE_URL=postgresql://audit_app:<SECRET>@<DB_HOST>:5432/audit_logs?schema=public
+DB_BOOTSTRAP_CREATEDB=false
+AMQP_CONSUMER_USER=audit-consumer-staging
+AMQP_CONSUMER_URL=amqp://audit-consumer-staging:<SECRET>@rabbitmq:5672/<URL_VHOST_PATH>
+AMQP_PREFETCH=10
+AMQP_RECONNECT_INITIAL_MS=1000
+AMQP_RECONNECT_MAX_MS=30000
+RABBITMQ_EVENT_EXCHANGE=audit.events
+RABBITMQ_EVENT_QUEUE=audit.events.ingest
+RABBITMQ_ROUTING_KEY=audit.event.v1
+RABBITMQ_DLX=audit.events.dlx
+RABBITMQ_DLQ=audit.events.dlq
+RABBITMQ_DELIVERY_LIMIT=20
+# staging: 1 or odd >= 3; production: odd >= 3
+RABBITMQ_QUORUM_GROUP_SIZE=1
+RABBITMQ_MAX_LENGTH=100000
+RABBITMQ_MAX_LENGTH_BYTES=104857600
+RABBITMQ_MAX_MESSAGE_SIZE=1048576
+REJECTION_STORE_MAX_ROWS=5000
+REJECTION_STORE_MAX_BYTES=67108864
+REJECTION_STORE_WRITE_RATE_PER_SECOND=20
+INGEST_VISIBILITY_LAG_SECONDS=30
+INGEST_TRANSACTION_TIMEOUT_MS=25000
+POLICY_ATTESTATION_T14_DECISION_REFERENCE=<T14_DECISION_REFERENCE>
+POLICY_ATTESTATION_ENVIRONMENT=staging
+POLICY_ATTESTATION_BROKER_CLUSTER=audit-staging-rmq
+POLICY_ATTESTATION_VHOST=<STAGING_VHOST>
+POLICY_ATTESTATION_QUEUE=audit.events.ingest
+POLICY_ATTESTATION_EXPECTED_POLICY_FINGERPRINT=<64_HEX_FROM_VERIFIER_FINGERPRINT>
+POLICY_ATTESTATION_REPLICA_ID=audit-consumer-staging-1
+
+# === verifier.env (STAGING_VERIFIER_ENV / PRODUCTION_VERIFIER_ENV) ===
+POLICY_ATTESTATION_T14_DECISION_REFERENCE=<T14_DECISION_REFERENCE>
+POLICY_ATTESTATION_ENVIRONMENT=staging
+POLICY_ATTESTATION_BROKER_CLUSTER=audit-staging-rmq
+POLICY_ATTESTATION_VHOST=<STAGING_VHOST>
+POLICY_ATTESTATION_QUEUE=audit.events.ingest
+POLICY_ATTESTATION_EXPECTED_POLICY_FINGERPRINT=<64_HEX_FROM_VERIFIER_FINGERPRINT>
+POLICY_ATTESTATION_KEY_ID=staging-verifier-1
+POLICY_ATTESTATION_MANAGEMENT_URL=http://rabbitmq:15672
+POLICY_ATTESTATION_MANAGEMENT_USER=audit-policy-verifier
+POLICY_ATTESTATION_MANAGEMENT_PASSWORD=<SECRET>
+```
+
+</details>
 
 ---
 
@@ -447,7 +553,7 @@ docker build -f apps/console/Dockerfile.production \
 ### 2. GitLab CI & DevOps Compose Integration
 
 - `.gitlab-ci.yml` still includes `platform/deploy-templates` at moving **`ref: main`** (`/deployments/centeralize-admin-logs.yml`) and its `image-build` job currently **only builds** the four targets to ephemeral `:ci` tags (`audit-*-prod:ci` — it does **not** push/publish them to a container registry). **Action for DevOps:** pin `platform/deploy-templates` `ref` to an immutable commit SHA or release tag and add registry push/deploy wiring using all four image targets + full `$COMMIT_SHA`.
-- Root [`docker-compose.production.yml`](docker-compose.production.yml) is the complete 5-service contract (`migrate` profile + `verifier`, `api`, `consumer`, `console` on external `audit_network`). All 5 services enforce `cap_drop: [ALL]`, `read_only: true`, `no-new-privileges:true`, zero host-published ports, explicit `env_file` (`required: false`) mappings, and required host-file mounts (`AUDIT_READ_POLICY_HOST_PATH` on `api`, `PRODUCER_REGISTRY_HOST_PATH` on `consumer`, `AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH` on `verifier`, and `AUDIT_PUBLIC_KEYRING_HOST_PATH` on `verifier` + `consumer`). DevOps keeps ownership of `audit_network`, Nginx/TLS, secrets injection, and environment-specific variable overrides without weakening any security control.
+- Root [`docker-compose.production.yml`](docker-compose.production.yml) is the complete 5-service contract (`migrate` profile + `verifier`, `api`, `consumer`, `console` on external `audit_network`). All 5 services enforce `cap_drop: [ALL]`, `read_only: true`, `no-new-privileges:true`, zero host-published ports, explicit `env_file` (`required: false`) mappings, and required host-file mounts (`/srv/centeralize-admin-logs/config/read-policy.json` via `AUDIT_READ_POLICY_HOST_PATH` on `api`, `/srv/centeralize-admin-logs/config/producer-registry.json` via `PRODUCER_REGISTRY_HOST_PATH` on `consumer`, `/srv/centeralize-admin-logs/keys/verifier-private.pem` via `AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH` on `verifier`, and `/srv/centeralize-admin-logs/keys/keyring.json` via `AUDIT_PUBLIC_KEYRING_HOST_PATH` on `verifier` + `consumer`). DevOps keeps ownership of `audit_network`, Nginx/TLS, secrets injection, and environment-specific variable overrides without weakening any security control.
 
 ### 3. Validate Compose & Initialize Pre-Start Volume State
 
@@ -545,23 +651,23 @@ Execute all **13** smoke checks on staging **while `AUDIT_MIRROR_ENABLED=false`*
   - [ ] Confirm staging RabbitMQ `<STAGING_VHOST>` (`/` vs. `centeralize-admin-logs`), create `<STAGING_VHOST>` if non-default, verify `stream_queue` enabled & `max_message_size = 1048576`, provision external `audit-policy-verifier` (`monitoring` tag + `^$`/`^$`/`^$`), run `broker:bootstrap`, `broker:policy:apply init`, and `verifier:fingerprint`.
   - [ ] Provision external `audit_network`, Nginx/TLS vhosts (`audit.example.com`, `api.audit.example.com`), firewall blocking public `15672`/`15692`/`3101`/`3102`/`/metrics`.
   - [ ] Provision PostgreSQL 17+ (`db:bootstrap`, verified backup policy `T7`, `migrate.env` with `DATABASE_MIGRATION_URL`).
-  - [ ] Provision staging Ed25519 key (`private.pem` `0400` `10003:10000`, root-owned `keyring.json` `0:10000` `0440`/`0640` inside `0750` `0:10000` dir), one-time `verifier:sequence:init`, `consumer:state:init`, and isolated `*.env` files.
+  - [ ] Provision staging Ed25519 key (`/srv/centeralize-admin-logs/keys/verifier-private.pem` `0400` `10003:10000`, root-owned `/srv/centeralize-admin-logs/keys/keyring.json` `0:10000` `0440`/`0640` inside `0750` `0:10000` dir), one-time `verifier:sequence:init`, `consumer:state:init`, and isolated `*.env` files (`STAGING_*`/`PRODUCTION_*`).
 - **Application Owner:**
   - [ ] Approve final candidate commit on `master` and staging merge/deployment timing.
   - [ ] Record staging `POLICY_ATTESTATION_T14_DECISION_REFERENCE` and name the staging key custodian.
-  - [ ] Approve `/etc/audit/read-policy.json` role mapping for the first pilot reader group (`O1`).
+  - [ ] Approve `/srv/centeralize-admin-logs/config/read-policy.json` (mounted at `/etc/audit/read-policy.json`) role mapping for the first pilot reader group (`O1`).
   - [ ] Sign off on Section I acceptance tests before authorizing `AUDIT_MIRROR_ENABLED=true`.
 - **Identity / Keycloak Administrator:**
   - [ ] Configure staging realm, public SPA console client (PKCE `S256`, exact redirect/logout URIs, Web Origins), API audience mapper, and pilot reader role on `auth.example.com` (`O7`).
   - [ ] Provide non-secret `VITE_KEYCLOAK_*` build args and `KEYCLOAK_*` runtime values.
 - **Producer Integration Owner:**
   - [ ] Implement non-authoritative mirror adapter ([reference contract](docs/deployment/mirrored-producer-integration.md)) behind `AUDIT_MIRROR_ENABLED=false`.
-  - [ ] Provide staging producer AMQP user + `(source.product, source.environment)` entry for `/etc/audit/producer-registry.json`.
+  - [ ] Provide staging producer AMQP user + `(source.product, source.environment)` entry for `/srv/centeralize-admin-logs/config/producer-registry.json` (mounted at `/etc/audit/producer-registry.json`).
 
 ### Explicit 13-Step Staging Deployment Gate
 
 1. **Commit and approve** final Phase 2 release candidate commit (`AUDIT-REF`).
-2. **Confirm staging secrets & config** (`migrate.env`, `api.env`, `consumer.env`, `verifier.env`, `console.env`, `/etc/audit/read-policy.json`, `/etc/audit/producer-registry.json`, staging Ed25519 keypair + `keyring.json`, `T14` staging reference).
+2. **Confirm staging secrets & config** (`migrate.env`, `api.env`, `consumer.env`, `verifier.env`, `console.env`, `/srv/centeralize-admin-logs/config/read-policy.json`, `/srv/centeralize-admin-logs/config/producer-registry.json`, staging Ed25519 keypair + `keyring.json`, `T14` staging reference).
 3. **Confirm RabbitMQ** `4.4.1`, agreed `<STAGING_VHOST>` (`/` vs `centeralize-admin-logs`), 5 least-privilege accounts (`audit-policy-verifier` `monitoring` + `^$`/`^$`/`^$`), `stream_queue` enabled, `max_message_size=1048576`, quorum queues + delayed-retry policy, and `verifier:fingerprint`.
 4. **Confirm Keycloak** realm, SPA client, Web Origins, redirect URIs, audience mapper, and scoped reader role on `auth.example.com`.
 5. **Confirm PostgreSQL** pre-migration backup/snapshot, `db:bootstrap`, `audit_migrator` vs `audit_app` roles, and `transaction_timeout`.

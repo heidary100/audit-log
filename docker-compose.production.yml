@@ -12,11 +12,12 @@
 # Prerequisites (see docs/deployment/database-migrations.md and
 # docs/deployment/devops-handoff.md):
 #   1. Dedicated PostgreSQL 17+ and RabbitMQ 4.4.1 (quorum) on audit_network.
-#   2. Non-secret config files & operator-mounted secrets with distinct UIDs:
-#      - AUDIT_READ_POLICY_HOST_PATH -> /etc/audit/read-policy.json (0644)
-#      - PRODUCER_REGISTRY_HOST_PATH -> /etc/audit/producer-registry.json (0644)
-#      - AUDIT_PUBLIC_KEYRING_HOST_PATH -> /var/lib/audit/keys/keyring.json (0644)
-#      - AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH -> /var/lib/audit/verifier/private.pem (0400, UID 10003)
+#   2. Non-secret config files & operator-mounted secrets on the host under
+#      /srv/centeralize-admin-logs (mapped to unchanged container paths below):
+#      - AUDIT_READ_POLICY_HOST_PATH (/srv/centeralize-admin-logs/config/read-policy.json) -> /etc/audit/read-policy.json (0644 or 0640 grp 10000)
+#      - PRODUCER_REGISTRY_HOST_PATH (/srv/centeralize-admin-logs/config/producer-registry.json) -> /etc/audit/producer-registry.json (0644 or 0640 grp 10000)
+#      - AUDIT_PUBLIC_KEYRING_HOST_PATH (/srv/centeralize-admin-logs/keys/keyring.json) -> /var/lib/audit/keys/keyring.json (root 0:10000 0440/0640 or 0:0 0444/0644)
+#      - AUDIT_VERIFIER_PRIVATE_KEY_HOST_PATH (/srv/centeralize-admin-logs/keys/verifier-private.pem) -> /var/lib/audit/verifier/private.pem (0400/0600, UID 10003:10000)
 #   3. One-shot DB migration before starting app workloads:
 #      docker compose -f docker-compose.production.yml --profile migrate run --rm centeralize-admin-logs-migrate
 #      (invokes ./node_modules/.bin/prisma migrate deploy in /app/apps/api as UID 10001)
