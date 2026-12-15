@@ -35,7 +35,7 @@ function BackToEvents() {
   return (
     <Link
       to="/events"
-      className="rounded border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="inline-flex items-center rounded-lg border border-border-strong/60 bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {t('detail.back')}
     </Link>
@@ -53,7 +53,7 @@ export function EventDetailRoute() {
   const valid = eventId !== undefined && isCanonicalUuid(eventId);
 
   return (
-    <section className="mx-auto max-w-4xl">
+    <section className="mx-auto max-w-6xl">
       <PageHeader
         title={t('detail.title')}
         description={t('detail.description')}
@@ -128,7 +128,7 @@ function EventDetailLoader({ eventId }: { eventId: string }) {
   return (
     <>
       {state.status === 'loading' ? (
-        <LoadingState label={t('detail.loading')} />
+        <LoadingState label={t('detail.loading')} variant="detail" />
       ) : null}
 
       {state.status === 'forbidden' ? (

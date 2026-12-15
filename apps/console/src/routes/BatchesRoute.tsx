@@ -1,3 +1,4 @@
+import { Search } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -45,7 +46,7 @@ type BatchState =
   | { status: 'ready'; result: BatchResult };
 
 const INPUT_CLASS =
-  'h-9 w-full rounded-md border border-border bg-background px-2 font-mono text-sm text-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'h-9 w-full rounded-lg border border-input bg-card px-2.5 font-mono text-xs text-foreground shadow-2xs outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring';
 
 function producerError(value: string, t: Translate): string | undefined {
   if (value.length === 0) return t('batches.producerRequired');
@@ -97,21 +98,22 @@ function BatchLookupForm({
   return (
     <form
       aria-label={t('batches.formLabel')}
-      className="mb-4 rounded-lg border border-border bg-card p-4"
+      className="mb-5 rounded-xl border border-border bg-card p-5 shadow-2xs"
       onSubmit={submit}
       noValidate
     >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1">
+      <div className="grid gap-3.5 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
           <label
             htmlFor={`${formId}-producer`}
-            className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+            className="text-xs font-medium text-muted-foreground"
           >
             {t('batches.producerLabel')}
           </label>
           <input
             id={`${formId}-producer`}
             type="text"
+            dir="ltr"
             className={INPUT_CLASS}
             value={producerId}
             placeholder="admin-console"
@@ -134,22 +136,23 @@ function BatchLookupForm({
             <p
               id={`${formId}-producer-error`}
               role="alert"
-              className="text-xs text-destructive"
+              className="text-xs font-medium text-destructive"
             >
               {errors.producer}
             </p>
           ) : null}
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1.5">
           <label
             htmlFor={`${formId}-batch`}
-            className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+            className="text-xs font-medium text-muted-foreground"
           >
             {t('batches.batchLabel')}
           </label>
           <input
             id={`${formId}-batch`}
             type="text"
+            dir="ltr"
             className={INPUT_CLASS}
             value={batchId}
             placeholder="00000000-0000-4000-8000-000000000000"
@@ -170,19 +173,22 @@ function BatchLookupForm({
             <p
               id={`${formId}-batch-error`}
               role="alert"
-              className="text-xs text-destructive"
+              className="text-xs font-medium text-destructive"
             >
               {errors.batch}
             </p>
           ) : null}
         </div>
       </div>
-      <div className="mt-3">
-        <Button type="submit">{t('batches.submit')}</Button>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3.5">
+        <p className="max-w-xl text-[11px] leading-relaxed text-muted-foreground">
+          {t('batches.shareNote')}
+        </p>
+        <Button type="submit">
+          <Search width={14} height={14} aria-hidden="true" />
+          <span>{t('batches.submit')}</span>
+        </Button>
       </div>
-      <p className="mt-3 text-[11px] text-muted-foreground">
-        {t('batches.shareNote')}
-      </p>
     </form>
   );
 }
@@ -204,7 +210,7 @@ export function BatchesRoute() {
       : null;
 
   return (
-    <section className="mx-auto max-w-4xl">
+    <section className="mx-auto max-w-5xl">
       <PageHeader
         title={t('batches.title')}
         description={t('batches.description')}
@@ -302,7 +308,7 @@ function BatchResultLoader({
   return (
     <>
       {state.status === 'loading' ? (
-        <LoadingState label={t('batches.loading')} />
+        <LoadingState label={t('batches.loading')} variant="batch" />
       ) : null}
 
       {state.status === 'forbidden' ? (

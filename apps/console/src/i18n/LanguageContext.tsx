@@ -31,7 +31,7 @@ export const FALLBACK_LANGUAGE: Language = 'en';
 
 const DICTIONARIES: Record<
   Language,
-  Partial<Record<TranslationKey, string>>
+  Record<TranslationKey, string>
 > = { en, fa };
 
 function hasOwn(values: object, key: string): boolean {
@@ -48,10 +48,10 @@ function interpolate(
   );
 }
 
-/** Build a translator for one language with English fallback per key. */
+/** Build a translator for one language with complete compile-time key coverage. */
 export function createTranslator(language: Language): Translate {
   return (key, values) =>
-    interpolate(DICTIONARIES[language][key] ?? en[key], values);
+    interpolate(DICTIONARIES[language][key], values);
 }
 
 export interface LanguageContextValue {

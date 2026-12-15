@@ -33,7 +33,7 @@ function ShellHarness() {
 }
 
 describe('translation runtime', () => {
-  it('interpolates values and falls back to English per missing key', () => {
+  it('interpolates values and provides localized Persian and English brand names', () => {
     const english = createTranslator('en');
     expect(english('rateLimit.waitSeconds', { seconds: 5 })).toBe(
       'The audit API asked this browser to wait. You can retry in 5 seconds.',
@@ -43,8 +43,10 @@ describe('translation runtime', () => {
     expect(english('rateLimit.waitSeconds', {})).toBe(
       'The audit API asked this browser to wait. You can retry in {seconds} seconds.',
     );
-    // Persian deliberately omits the product proper noun, so English wins.
-    expect(createTranslator('fa')('brand.name')).toBe('Admin Audit Logging');
+    expect(english('brand.name')).toBe('Admin Audit Logging');
+    expect(createTranslator('fa')('brand.name')).toBe(
+      'کنسول گزارش‌های حسابرسی',
+    );
   });
 
   it('defaults to Persian/RTL for a production build', () => {
@@ -56,7 +58,7 @@ describe('translation runtime', () => {
 
     expect(document.documentElement.lang).toBe('fa');
     expect(document.documentElement.dir).toBe('rtl');
-    expect(document.title).toBe('کنسول حسابرسی مدیریت');
+    expect(document.title).toBe('کنسول گزارش‌های حسابرسی');
     expect(screen.getByLabelText('زبان')).toHaveValue('fa');
   });
 
@@ -65,14 +67,16 @@ describe('translation runtime', () => {
 
     expect(document.documentElement.lang).toBe('fa');
     expect(document.documentElement.dir).toBe('rtl');
-    expect(screen.getByText('کنسول حسابرسی فقط‌خواندنی')).toBeInTheDocument();
+    expect(
+      screen.getByText('مشاهده فقط‌خواندنی گزارش‌های حسابرسی'),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole('link', { name: 'رویدادهای حسابرسی' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'پرش به محتوا' })).toHaveClass(
+    expect(screen.getByRole('link', { name: 'پرش به محتوای اصلی' })).toHaveClass(
       'focus:start-3',
     );
-    expect(screen.getByRole('navigation', { name: 'اصلی' })).toHaveClass(
+    expect(screen.getByRole('navigation', { name: 'منوی اصلی' })).toHaveClass(
       'md:border-e',
     );
     expect(screen.getByRole('button', { name: 'خروج' })).toBeInTheDocument();
@@ -169,10 +173,10 @@ describe('translated routes', () => {
       screen.getByRole('heading', { name: 'جزئیات رویداد' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: 'شناسه رویداد نامعتبر' }),
+      screen.getByRole('heading', { name: 'شناسه رویداد نامعتبر است' }),
     ).toBeInTheDocument();
     expect(
-      screen.getAllByRole('link', { name: 'بازگشت به رویدادها →' }).length,
+      screen.getAllByRole('link', { name: 'بازگشت به فهرست رویدادها →' }).length,
     ).toBeGreaterThanOrEqual(1);
   });
 
@@ -188,12 +192,12 @@ describe('translated routes', () => {
     );
 
     expect(
-      screen.getByRole('heading', { name: 'نتیجه دسته' }),
+      screen.getByRole('heading', { name: 'نتیجه دسته‌ها' }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('شناسه تولیدکننده')).toBeInTheDocument();
     expect(screen.getByLabelText('شناسه دسته')).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: 'جست‌وجوی یک دسته' }),
+      screen.getByRole('heading', { name: 'استعلام یک دسته' }),
     ).toBeInTheDocument();
   });
 });

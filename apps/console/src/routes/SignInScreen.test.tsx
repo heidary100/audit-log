@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext.js';
 import type { AuthController, AuthSnapshot } from '../auth/AuthController.js';
+import { ThemeProvider } from '../theme/ThemeContext.js';
 import { SignInScreen } from './SignInScreen.js';
 
 function renderWithSnapshot(snapshot: AuthSnapshot) {
@@ -16,9 +17,11 @@ function renderWithSnapshot(snapshot: AuthSnapshot) {
     logout: vi.fn(),
   } as unknown as AuthController;
   return render(
-    <AuthProvider controller={controller}>
-      <SignInScreen />
-    </AuthProvider>,
+    <ThemeProvider initialTheme="light">
+      <AuthProvider controller={controller}>
+        <SignInScreen />
+      </AuthProvider>
+    </ThemeProvider>,
   );
 }
 
@@ -55,6 +58,13 @@ describe('SignInScreen', () => {
       'Authentication could not be completed. Check the identity provider and try signing in again.',
     );
     expect(screen.queryByText('The identity provider is unavailable.')).toBeNull();
+  });
+
+  it('renders a signed-out status notice when present', () => {
+    renderWithSnapshot(snapshot({ notice: 'signed-out' }));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'You have been signed out.',
+    );
   });
 
   it('renders the development bypass notice and copy', () => {

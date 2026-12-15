@@ -11,6 +11,9 @@ describe('formatTimestamp', () => {
     const utc = formatTimestamp('2026-12-05T09:50:00.000Z', 'UTC');
     expect(utc).toContain('9:50:00');
     expect(utc).toContain('UTC');
+
+    const persian = formatTimestamp('2026-12-05T09:50:00.000Z', 'UTC', 'fa-IR');
+    expect(persian).toContain('۱۴ آذر ۱۴۰۵');
   });
 
   it('returns the raw value for an invalid instant', () => {

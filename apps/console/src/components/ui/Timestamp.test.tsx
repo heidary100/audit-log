@@ -24,6 +24,17 @@ describe('Timestamp', () => {
     expect(screen.getByText('2026-12-05T09:50:00.000Z')).toBeInTheDocument();
   });
 
+  it('supports compact stacked table rendering with LTR UTC preservation', () => {
+    render(
+      <LanguageProvider initialLanguage="fa">
+        <Timestamp value="2026-12-05T09:50:00.000Z" timeZone="UTC" compact />
+      </LanguageProvider>,
+    );
+    expect(screen.getByText(/۱۴ آذر ۱۴۰۵/)).toBeInTheDocument();
+    const utc = screen.getByText('2026-12-05T09:50:00.000Z');
+    expect(utc).toHaveAttribute('dir', 'ltr');
+  });
+
   it('keeps absent, null and unexpected values distinct', () => {
     const { rerender } = render(<Timestamp value={undefined} timeZone="UTC" />);
     expect(screen.getByText('Not recorded')).toBeInTheDocument();

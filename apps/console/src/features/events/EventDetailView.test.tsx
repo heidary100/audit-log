@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { AuditEvent, StoredEvent } from '../../api/types.js';
@@ -62,6 +62,9 @@ describe('EventDetailView', () => {
     expect(screen.getAllByText('admin-console')).toHaveLength(2);
     expect(screen.getByText('Redaction applied')).toBeInTheDocument();
     expect(screen.getByText('/change/after/apiKey')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Sensitive payload values were masked before storage/i).closest('section'),
+    ).toHaveAttribute('aria-labelledby', 'event-redaction-banner');
 
     expect(screen.getByText('1.0')).toBeInTheDocument();
     expect(screen.getByText('production')).toBeInTheDocument();
@@ -487,5 +490,26 @@ describe('EventDetailView', () => {
   it('uses the browser timezone when none is injected', () => {
     renderView(stored());
     expect(screen.getByText(fullEvent.eventId)).toBeInTheDocument();
+  });
+
+  it('expands and collapses change and JSON sections via toolbar actions', () => {
+    renderView(
+      stored({
+        event: {
+          ...fullEvent,
+          change: { before: { nested: { a: 1 } }, after: { nested: { a: 2 } } },
+          context: { nested: { trace: 't1' } },
+        },
+      }),
+      'UTC',
+    );
+
+    const expandButtons = screen.getAllByRole('button', { name: 'Expand all' });
+    const collapseButtons = screen.getAllByRole('button', { name: 'Collapse all' });
+    for (const button of expandButtons) fireEvent.click(button);
+    expect(screen.getByText('t1').closest('details')?.open).toBe(true);
+
+    for (const button of collapseButtons) fireEvent.click(button);
+    expect(screen.getByText('t1').closest('details')?.open).toBe(false);
   });
 });

@@ -1,9 +1,8 @@
 /**
- * English dictionary (secondary language, and the safe runtime fallback).
+ * English dictionary (secondary language, and canonical key schema).
  *
- * Keys are flat and dotted so a missing Persian entry can fall back to the
- * exact English string without changing layout or behavior. Technical values
- * (event enums, UUIDs, timestamps, JSON, ordering tokens) are never translated.
+ * Keys are flat and dotted. Technical contract values (event enums, UUIDs,
+ * timestamps, JSON keys, ordering tokens) are never translated.
  */
 export const en = {
   'brand.name': 'Admin Audit Logging',
@@ -19,8 +18,13 @@ export const en = {
   'common.notDetermined': 'Not determined',
   'common.masked': 'masked',
   'common.any': 'Any',
-  'common.count': 'Count',
   'common.loading': 'Loading…',
+  'common.copy': 'Copy {label}',
+  'common.copied': '{label} copied',
+  'common.readOnlyLedger': 'Read-only ledger',
+  'common.readOnlyDetail': 'Immutable records · no edits or exports',
+  'common.menuOpen': 'Open navigation menu',
+  'common.menuClose': 'Close navigation menu',
 
   'nav.primary': 'Primary',
   'nav.events': 'Audit Events',
@@ -39,6 +43,25 @@ export const en = {
   'language.fa': 'فارسی',
   'language.en': 'English',
 
+  'datePicker.open': 'Open calendar for {label}',
+  'datePicker.dialogLabel': '{label} calendar',
+  'datePicker.calendarJalali': 'Jalali',
+  'datePicker.calendarGregorian': 'Gregorian',
+  'datePicker.prevMonth': 'Previous month',
+  'datePicker.nextMonth': 'Next month',
+  'datePicker.month': 'Month',
+  'datePicker.year': 'Year',
+  'datePicker.today': 'Today',
+  'datePicker.hour': 'Hour',
+  'datePicker.minute': 'Minute',
+  'datePicker.utcPreview': 'Resolved UTC:',
+  'datePicker.dstNonexistent':
+    'Local time falls in a daylight-saving gap.',
+  'datePicker.clear': 'Clear',
+  'datePicker.done': 'Done',
+  'datePicker.placeholderFa': '۱۴۰۵/۰۹/۲۳ ۱۴:۳۰',
+  'datePicker.placeholderEn': 'YYYY-MM-DDTHH:mm',
+
   'signIn.title': 'Sign in',
   'signIn.description':
     'Use your organization account to access the read-only audit console.',
@@ -48,6 +71,7 @@ export const en = {
     'Development-only bypass. This is not production authentication and must not be used outside local development.',
   'signIn.submit': 'Sign in with Keycloak',
   'signIn.devSubmit': 'Continue as development user',
+  'signIn.securityNote': 'OIDC PKCE S256 · Read-only access',
   'signIn.notice.callbackRejected':
     'Sign-in could not be verified: this sign-in request is missing, already used or expired. Start a new sign-in below.',
   'signIn.notice.callbackFailed':
@@ -130,12 +154,18 @@ export const en = {
   'filters.open': 'Filters',
   'filters.panelLabel': 'Event filters panel',
   'filters.timeRanges': 'Time ranges',
-  'filters.classification': 'Classification',
+  'filters.presetsLabel': 'Quick time range',
+  'filters.preset.15m': 'Last 15m',
+  'filters.preset.1h': 'Last 1h',
+  'filters.preset.24h': 'Last 24h',
+  'filters.preset.7d': 'Last 7d',
+  'filters.preset.today': 'Today',
   'filters.advanced': 'Advanced filters',
   'filters.localTimeHint': 'Local time; sent as RFC 3339 UTC',
   'filters.ordering': 'Ordering',
+  'filters.order.occurredDesc': 'Newest occurred (occurredAt.desc)',
+  'filters.order.receivedAsc': 'Oldest received (receivedAt.asc)',
   'filters.pageSize': 'Page size',
-  'filters.limitHint': 'Presets: {presets}; custom 1–200',
   'filters.apply': 'Apply filters',
   'filters.clear': 'Clear filters',
   'filters.receivedAscNote':
@@ -216,6 +246,8 @@ export const en = {
   'detail.errorTitle': 'Could not load the event',
   'detail.unexpectedError':
     'Unexpected error while loading the event.',
+  'detail.summary.title': 'Event summary',
+  'detail.field.occurredAt': 'Occurred at',
   'detail.envelope.title': 'Stored envelope',
   'detail.envelope.description':
     'Server envelope fields, separate from the event payload.',
@@ -289,6 +321,9 @@ export const en = {
   'json.fieldSingular': 'field',
   'json.fieldPlural': 'fields',
   'json.unavailable': 'Value can no longer be displayed.',
+  'json.expandAll': 'Expand all',
+  'json.collapseAll': 'Collapse all',
+  'json.copy': 'Copy JSON',
   'detail.metadata.absent': 'The metadata was not recorded for this event.',
   'detail.metadata.null': 'The metadata is explicitly null for this event.',
   'detail.batch.title': 'Batch',
@@ -362,6 +397,7 @@ export const en = {
   'batch.counts.title': 'Counts',
   'batch.counts.description':
     'Only the declared total and missing count may be null. No total is invented.',
+  'batch.partitionLabel': 'Batch item partition',
   'batch.count.declaredTotal': 'Declared total',
   'batch.count.observedCount': 'Observed count',
   'batch.count.succeededCount': 'Succeeded count',

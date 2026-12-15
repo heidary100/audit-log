@@ -7,6 +7,9 @@ import { createBrowserAuthStorage } from './auth/storage.js';
 import { LanguageProvider } from './i18n/LanguageContext.js';
 import { redirectToCanonicalDevelopmentOrigin } from './lib/development-origin.js';
 import { ThemeProvider } from './theme/ThemeContext.js';
+import '@fontsource-variable/vazirmatn';
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/jetbrains-mono';
 import './index.css';
 
 const container = document.getElementById('root');

@@ -8,6 +8,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthContext.js';
 import type { EventQueryResult } from '../hooks/useEventQuery.js';
+import { LanguageProvider } from '../i18n/LanguageContext.js';
 import { ThemeProvider } from '../theme/ThemeContext.js';
 import { EventListRoute } from './EventListRoute.js';
 
@@ -212,5 +213,46 @@ describe('EventListRoute query states', () => {
     );
     expect(locationSearch()).toBe('');
     expect(screen.getByTestId('event-query-status')).toBeInTheDocument();
+  });
+
+  it('renders RTL pagination controls cleanly when Persian is active', () => {
+    hook.result = queryResult({
+      status: 'success',
+      page: {
+        items: [
+          {
+            receivedAt: '2026-12-05T09:50:00.311Z',
+            producerId: 'admin-console',
+            redactionApplied: false,
+            redactedPaths: [],
+            event: {
+              schemaVersion: '1.0',
+              eventId: '11111111-1111-4111-8111-111111111111',
+              occurredAt: '2026-12-05T09:50:00.000Z',
+              source: { product: 'admin-console', environment: 'development' },
+              category: 'ENTITY',
+              action: 'UPDATE',
+              outcome: 'SUCCESS',
+            },
+          },
+        ],
+        nextCursor: 'next-1',
+      },
+    });
+    render(
+      <LanguageProvider initialLanguage="fa">
+        <ThemeProvider initialTheme="light">
+          <AuthProvider forceDevelopmentBypass>
+            <MemoryRouter initialEntries={['/events']}>
+              <Routes>
+                <Route path="events" element={<EventListRoute />} />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </ThemeProvider>
+      </LanguageProvider>,
+    );
+    expect(screen.getByRole('button', { name: 'صفحه اول' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'صفحه بعد' })).toBeInTheDocument();
   });
 });

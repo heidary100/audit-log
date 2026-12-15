@@ -1,5 +1,5 @@
+import { LogOut, RotateCcw, ShieldAlert } from 'lucide-react';
 import { useTranslation } from '../../i18n/LanguageContext.js';
-import { ShieldIcon } from '../icons.js';
 import { Button } from '../ui/Button.js';
 
 export interface UnauthorizedStateProps {
@@ -22,26 +22,31 @@ export function UnauthorizedState({
   const { t } = useTranslation();
 
   return (
-    <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card px-6 py-16 text-center">
-      <span className="text-warning" aria-hidden="true">
-        <ShieldIcon width={28} height={28} />
+    <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-warning/35 bg-card px-6 py-14 text-center shadow-2xs">
+      <span
+        className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-warning/35 bg-warning/12 text-warning"
+        aria-hidden="true"
+      >
+        <ShieldAlert width={24} height={24} />
       </span>
       <h2 className="text-base font-semibold text-foreground">
         {title ?? t('state.unauthorizedTitle')}
       </h2>
-      <p className="max-w-md text-sm text-muted-foreground">
+      <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
         {description ?? t('state.unauthorizedDescription')}
       </p>
       {onRetry !== undefined || onSignOut !== undefined ? (
         <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
           {onRetry !== undefined ? (
             <Button variant="outline" size="sm" onClick={onRetry}>
-              {t('common.tryAgain')}
+              <RotateCcw width={14} height={14} aria-hidden="true" />
+              <span>{t('common.tryAgain')}</span>
             </Button>
           ) : null}
           {onSignOut !== undefined ? (
             <Button variant="ghost" size="sm" onClick={onSignOut}>
-              {t('common.signOut')}
+              <LogOut width={14} height={14} aria-hidden="true" />
+              <span>{t('common.signOut')}</span>
             </Button>
           ) : null}
         </div>

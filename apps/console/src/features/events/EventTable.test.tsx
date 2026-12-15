@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { StoredEvent } from '../../api/types.js';
+import { LanguageProvider } from '../../i18n/LanguageContext.js';
 import { EventTable } from './EventTable.js';
 
 const event: StoredEvent = {
@@ -126,5 +127,37 @@ describe('EventTable', () => {
       </MemoryRouter>,
     );
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('renders Solar Hijri timestamps in Persian mode and outcome icons for SUCCESS/FAILURE', () => {
+    const failedEvent: StoredEvent = {
+      ...event,
+      event: {
+        ...event.event,
+        eventId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        outcome: 'FAILURE',
+      },
+    };
+    const succeededEvent: StoredEvent = {
+      ...event,
+      event: {
+        ...event.event,
+        eventId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        outcome: 'SUCCESS',
+      },
+    };
+    render(
+      <LanguageProvider initialLanguage="fa">
+        <MemoryRouter>
+          <EventTable items={[succeededEvent, failedEvent]} timeZone="UTC" />
+        </MemoryRouter>
+      </LanguageProvider>,
+    );
+    expect(screen.getAllByText(/۱۴ آذر ۱۴۰۵/)).toHaveLength(2);
+    expect(screen.getByText('SUCCESS')).toBeInTheDocument();
+    expect(screen.getByText('FAILURE')).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('button', { name: 'کپی شناسه رویداد' }),
+    ).toHaveLength(2);
   });
 });

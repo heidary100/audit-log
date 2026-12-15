@@ -1,3 +1,4 @@
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -15,7 +16,7 @@ import { ErrorState } from '../components/states/ErrorState.js';
 import { LoadingState } from '../components/states/LoadingState.js';
 import { UnauthorizedState } from '../components/states/UnauthorizedState.js';
 import { Button } from '../components/ui/Button.js';
-import { useTranslation } from '../i18n/LanguageContext.js';
+import { useLanguage } from '../i18n/LanguageContext.js';
 import {
   DEFAULT_EVENT_QUERY,
   parseEventQuery,
@@ -45,7 +46,7 @@ function hasActiveFilters(state: EventQueryState): boolean {
  */
 export function EventListRoute() {
   const { client, logout, login, isDevelopmentBypass } = useAuth();
-  const { t } = useTranslation();
+  const { direction, t } = useLanguage();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -167,7 +168,7 @@ export function EventListRoute() {
       {parsed.isValid &&
       (request.status === 'idle' || request.status === 'loading') ? (
         <div className="space-y-3">
-          <LoadingState label={t('events.loading')} />
+          <LoadingState label={t('events.loading')} variant="table" />
           {request.status === 'loading' ? (
             <div className="flex justify-center">
               <Button variant="outline" size="sm" onClick={request.cancel}>
@@ -285,10 +286,15 @@ export function EventListRoute() {
           <EventTable items={request.page.items} />
           <nav
             aria-label={t('events.pagination')}
-            className="mt-3 flex flex-wrap items-center justify-end gap-2"
+            className="mt-4 flex flex-wrap items-center justify-end gap-2"
           >
             <Button variant="outline" size="sm" onClick={firstPage}>
-              {t('events.firstPage')}
+              {direction === 'rtl' ? (
+                <ChevronsRight width={14} height={14} aria-hidden="true" />
+              ) : (
+                <ChevronsLeft width={14} height={14} aria-hidden="true" />
+              )}
+              <span>{t('events.firstPage')}</span>
             </Button>
             <Button
               variant="primary"
@@ -296,7 +302,12 @@ export function EventListRoute() {
               onClick={nextPage}
               disabled={!hasNext}
             >
-              {t('events.nextPage')}
+              <span>{t('events.nextPage')}</span>
+              {direction === 'rtl' ? (
+                <ChevronLeft width={14} height={14} aria-hidden="true" />
+              ) : (
+                <ChevronRight width={14} height={14} aria-hidden="true" />
+              )}
             </Button>
           </nav>
         </>

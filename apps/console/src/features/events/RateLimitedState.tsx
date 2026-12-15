@@ -1,3 +1,4 @@
+import { Clock, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { RateLimitedError } from '../../api/errors.js';
 import { Button } from '../../components/ui/Button.js';
@@ -38,12 +39,18 @@ export function RateLimitedState({ error, onRetry }: RateLimitedStateProps) {
   return (
     <div
       role="alert"
-      className="flex flex-col items-center justify-center gap-3 rounded-lg border border-warning/40 bg-warning/10 px-6 py-16 text-center"
+      className="flex flex-col items-center justify-center gap-3 rounded-xl border border-warning/40 bg-warning/10 px-6 py-14 text-center"
     >
+      <span
+        className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-warning/40 bg-card text-warning"
+        aria-hidden="true"
+      >
+        <Clock width={24} height={24} />
+      </span>
       <h2 className="text-base font-semibold text-foreground">
         {t('rateLimit.title')}
       </h2>
-      <p className="max-w-md text-sm text-muted-foreground">
+      <p className="max-w-md text-sm leading-relaxed text-muted-foreground tabular-nums">
         {seconds === null
           ? t('rateLimit.waitUnknown')
           : remaining > 0
@@ -56,7 +63,8 @@ export function RateLimitedState({ error, onRetry }: RateLimitedStateProps) {
         onClick={onRetry}
         disabled={seconds !== null && remaining > 0}
       >
-        {t('common.tryAgain')}
+        <RotateCcw width={14} height={14} aria-hidden="true" />
+        <span>{t('common.tryAgain')}</span>
       </Button>
     </div>
   );

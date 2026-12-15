@@ -5,10 +5,10 @@ export type BadgeVariant = 'neutral' | 'success' | 'danger' | 'warning' | 'info'
 
 const VARIANTS: Record<BadgeVariant, string> = {
   neutral: 'border-border bg-muted text-muted-foreground',
-  success: 'border-success/30 bg-success/10 text-success',
-  danger: 'border-destructive/30 bg-destructive/10 text-destructive',
-  warning: 'border-warning/40 bg-warning/10 text-warning',
-  info: 'border-primary/30 bg-primary/10 text-primary',
+  success: 'border-success/35 bg-success/12 text-success',
+  danger: 'border-destructive/35 bg-destructive/12 text-destructive',
+  warning: 'border-warning/40 bg-warning/12 text-warning',
+  info: 'border-info/35 bg-info/12 text-info',
 };
 
 export interface BadgeProps {
@@ -21,7 +21,7 @@ export function Badge({ variant = 'neutral', children, className }: BadgeProps) 
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium leading-none',
+        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium leading-none',
         VARIANTS[variant],
         className,
       )}

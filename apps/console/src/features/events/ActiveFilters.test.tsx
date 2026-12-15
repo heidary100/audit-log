@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { LanguageProvider } from '../../i18n/LanguageContext.js';
 import { ActiveFilters } from './ActiveFilters.js';
 
 const query = {
@@ -74,5 +75,26 @@ describe('ActiveFilters', () => {
     );
     expect(screen.getByText('Last page')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clear all filters' })).toBeNull();
+  });
+
+  it('formats active date filter chips in the Persian calendar with exact UTC title', () => {
+    render(
+      <LanguageProvider initialLanguage="fa">
+        <ActiveFilters
+          query={{
+            filters: { from: '2026-12-05T09:50:00.000Z' },
+            order: 'occurredAt.desc',
+            limit: 50,
+          }}
+          shown={1}
+          hasNext={false}
+          timeZone="UTC"
+          onRemove={() => undefined}
+          onClear={() => undefined}
+        />
+      </LanguageProvider>,
+    );
+    expect(screen.getByText(/۱۴ آذر ۱۴۰۵/)).toBeInTheDocument();
+    expect(screen.getByTitle('2026-12-05T09:50:00.000Z')).toBeInTheDocument();
   });
 });

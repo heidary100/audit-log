@@ -248,4 +248,34 @@ describe('BatchResultView', () => {
     renderView(result());
     expect(screen.getByText(result().batchId)).toBeInTheDocument();
   });
+
+  it('renders partition bar strictly from returned counts and omits it when denominator is zero', () => {
+    const { rerender } = renderView(
+      result({
+        declaredTotal: 5,
+        observedCount: 2,
+        succeededCount: 1,
+        failedCount: 1,
+        missingCount: 3,
+      }),
+      'UTC',
+    );
+    expect(screen.getByTestId('batch-partition-bar')).toBeInTheDocument();
+
+    rerender(
+      <BatchResultView
+        result={result({
+          status: 'COMPLETE',
+          declaredTotal: 0,
+          observedCount: 0,
+          succeededCount: 0,
+          failedCount: 0,
+          missingCount: 0,
+          overallOutcome: 'SUCCESS',
+        })}
+        timeZone="UTC"
+      />,
+    );
+    expect(screen.queryByTestId('batch-partition-bar')).toBeNull();
+  });
 });

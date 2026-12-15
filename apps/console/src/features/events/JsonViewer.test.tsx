@@ -11,7 +11,7 @@ describe('JsonViewer', () => {
         <JsonViewer value={['a']} />
       </LanguageProvider>,
     );
-    expect(screen.getByText('پوشانده‌شده')).toBeInTheDocument();
+    expect(screen.getByText('پنهان‌شده')).toBeInTheDocument();
     expect(screen.getByText('metadata (1 فیلد)')).toBeInTheDocument();
     expect(screen.getByText('آرایه (1 مورد)')).toBeInTheDocument();
   });
@@ -83,5 +83,17 @@ describe('JsonViewer', () => {
     expect(
       screen.getByText('Value can no longer be displayed.'),
     ).toBeInTheDocument();
+  });
+
+  it('supports explicit expandMode all and none', () => {
+    const { rerender } = render(
+      <JsonViewer value={{ nested: { secret: 'value' } }} expandMode="all" />,
+    );
+    expect(screen.getByText('secret').closest('details')?.open).toBe(true);
+
+    rerender(
+      <JsonViewer value={{ nested: { secret: 'value' } }} expandMode="none" />,
+    );
+    expect(screen.getByText('nested').closest('details')?.open).toBe(false);
   });
 });

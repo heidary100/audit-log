@@ -28,7 +28,7 @@ describe('authFailureMessage', () => {
     );
 
     expect(authFailureMessage(authFailure('session'), persian)).toBe(
-      'نشست شما پایان یافته است. برای ادامه دوباره وارد شوید.',
+      'نشست شما به پایان رسیده است. برای ادامه دوباره وارد شوید.',
     );
   });
 

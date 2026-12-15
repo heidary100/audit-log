@@ -8,13 +8,13 @@ export interface PageHeaderProps {
 
 export function PageHeader({ title, description, badge }: PageHeaderProps) {
   return (
-    <header className="mb-4 flex flex-wrap items-end justify-between gap-2">
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-3 border-b border-border/80 pb-4">
       <div className="min-w-0">
-        <h1 className="text-lg font-semibold tracking-tight text-foreground">
+        <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
           {title}
         </h1>
         {description !== undefined ? (
-          <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
         ) : null}
       </div>
       {badge !== undefined ? <div className="shrink-0">{badge}</div> : null}

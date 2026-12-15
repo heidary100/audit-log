@@ -26,7 +26,11 @@
     "lint": "eslint . && node scripts/lint-console-guards.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/plus-jakarta-sans": "5.3.1",
+    "@fontsource-variable/vazirmatn": "5.3.1",
     "keycloak-js": "26.2.5",
+    "lucide-react": "1.91.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router-dom": "7.18.7"

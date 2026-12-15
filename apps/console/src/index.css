@@ -5,47 +5,69 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: #f6f7f9;
-  --foreground: #1b1f27;
+  --background: #f4f6f9;
+  --foreground: #0f172a;
   --card: #ffffff;
-  --card-foreground: #1b1f27;
-  --muted: #eceef2;
-  --muted-foreground: #5b6472;
-  --primary: #1d4ed8;
+  --card-foreground: #0f172a;
+  --surface-elevated: #f8fafc;
+  --muted: #eef2f6;
+  --muted-foreground: #475569;
+  --primary: #0f52ba;
   --primary-foreground: #ffffff;
-  --secondary: #e7eaef;
-  --secondary-foreground: #1b1f27;
-  --accent: #e8eefc;
-  --accent-foreground: #1d4ed8;
-  --destructive: #c62828;
+  --secondary: #e6ebf2;
+  --secondary-foreground: #0f172a;
+  --accent: #ebf2fe;
+  --accent-foreground: #0d4399;
+  --destructive: #b91c1c;
   --destructive-foreground: #ffffff;
-  --success: #166534;
-  --warning: #854d0e;
-  --border: #dce0e6;
-  --input: #dce0e6;
-  --ring: #1d4ed8;
+  --success: #14532d;
+  --warning: #78350f;
+  --info: #075985;
+  --border: #dce3ec;
+  --border-strong: #94a3b8;
+  --input: #cbd5e1;
+  --ring: #0f52ba;
+  --ledger-grid: rgba(15, 23, 42, 0.04);
+
+  --font-sans-fa: "Vazirmatn Variable", "Plus Jakarta Sans Variable",
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans-en: "Plus Jakarta Sans Variable", "Vazirmatn Variable",
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--font-sans-fa);
+}
+
+:root[lang="en"] {
+  --font-sans: var(--font-sans-en);
+}
+
+:root[lang="fa"] {
+  --font-sans: var(--font-sans-fa);
 }
 
 .dark {
-  --background: #0e1116;
-  --foreground: #e5e8ec;
-  --card: #161a20;
-  --card-foreground: #e5e8ec;
-  --muted: #1e232b;
-  --muted-foreground: #98a2b3;
-  --primary: #5b8def;
-  --primary-foreground: #08101f;
-  --secondary: #212831;
-  --secondary-foreground: #e5e8ec;
-  --accent: #1a2537;
-  --accent-foreground: #93b4f6;
-  --destructive: #f05252;
-  --destructive-foreground: #ffffff;
-  --success: #4ade80;
+  --background: #0b0f17;
+  --foreground: #f1f5f9;
+  --card: #111827;
+  --card-foreground: #f1f5f9;
+  --surface-elevated: #182235;
+  --muted: #1a2436;
+  --muted-foreground: #94a3b8;
+  --primary: #4f8ff7;
+  --primary-foreground: #071326;
+  --secondary: #1e293b;
+  --secondary-foreground: #f1f5f9;
+  --accent: #172542;
+  --accent-foreground: #93c5fd;
+  --destructive: #f87171;
+  --destructive-foreground: #220606;
+  --success: #34d399;
   --warning: #fbbf24;
-  --border: #29303a;
-  --input: #29303a;
-  --ring: #5b8def;
+  --info: #38bdf8;
+  --border: #243044;
+  --border-strong: #475569;
+  --input: #334155;
+  --ring: #4f8ff7;
+  --ledger-grid: rgba(148, 163, 184, 0.06);
 }
 
 @theme inline {
@@ -53,6 +75,7 @@
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+  --color-surface-elevated: var(--surface-elevated);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-primary: var(--primary);
@@ -65,19 +88,21 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-info: var(--info);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
 
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas,
-    "Liberation Mono", monospace;
+  --font-sans: var(--font-sans-fa);
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo,
+    Consolas, "Liberation Mono", monospace;
 }
 
 @layer base {
   html {
     color-scheme: light;
+    font-family: var(--font-sans);
   }
 
   html.dark {
@@ -91,6 +116,7 @@
     color: var(--foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
 
@@ -100,6 +126,28 @@
   }
 
   ::selection {
-    background-color: color-mix(in oklab, var(--primary) 28%, transparent);
+    background-color: color-mix(in oklab, var(--primary) 26%, transparent);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-backdrop {
+  background-image:
+    linear-gradient(to right, var(--ledger-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--ledger-grid) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

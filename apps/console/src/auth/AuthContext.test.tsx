@@ -163,11 +163,13 @@ describe('AuthProvider states', () => {
     );
 
     render(
-      <MemoryRouter initialEntries={['/auth/callback']}>
-        <AuthProvider controller={controller}>
-          <AuthGate />
-        </AuthProvider>
-      </MemoryRouter>,
+      <ThemeProvider initialTheme="light">
+        <MemoryRouter initialEntries={['/auth/callback']}>
+          <AuthProvider controller={controller}>
+            <AuthGate />
+          </AuthProvider>
+        </MemoryRouter>
+      </ThemeProvider>,
     );
 
     expect(

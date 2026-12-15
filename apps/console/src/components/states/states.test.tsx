@@ -13,9 +13,18 @@ describe('state components', () => {
     expect(status).toHaveAttribute('aria-live', 'polite');
   });
 
-  it('LoadingState has a translated default label', () => {
-    render(<LoadingState />);
+  it('LoadingState has a translated default label and skeleton variants', () => {
+    const { rerender } = render(<LoadingState />);
     expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+
+    rerender(<LoadingState label="Loading table" variant="table" />);
+    expect(screen.getByTestId('table-skeleton')).toBeInTheDocument();
+
+    rerender(<LoadingState label="Loading detail" variant="detail" />);
+    expect(screen.getByTestId('detail-skeleton')).toBeInTheDocument();
+
+    rerender(<LoadingState label="Loading batch" variant="batch" />);
+    expect(screen.getByTestId('batch-skeleton')).toBeInTheDocument();
   });
 
   it('EmptyState renders its title, description and optional action', () => {

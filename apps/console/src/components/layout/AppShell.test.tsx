@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../../auth/AuthContext.js';
@@ -14,6 +14,7 @@ function renderShell() {
           <Routes>
             <Route element={<AppShell />}>
               <Route path="events" element={<div>Route content</div>} />
+              <Route path="batches" element={<div>Batches route</div>} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -102,5 +103,47 @@ describe('AppShell', () => {
 
     expect(screen.queryByText('Dev auth disabled')).not.toBeInTheDocument();
     expect(screen.getByText('Route content')).toBeInTheDocument();
+  });
+
+  it('opens and closes the mobile navigation drawer via toggle, Escape, backdrop, and nav link', () => {
+    const { container } = renderShell();
+
+    const openBtn = screen.getByRole('button', { name: 'Open navigation menu' });
+    expect(openBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // Open mobile drawer.
+    fireEvent.click(openBtn);
+    const closeBtn = screen.getByRole('button', {
+      name: 'Close navigation menu',
+    });
+    expect(closeBtn).toHaveAttribute('aria-expanded', 'true');
+
+    // Non-Escape key leaves drawer open; Escape closes it.
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(closeBtn).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(
+      screen.getByRole('button', { name: 'Open navigation menu' }),
+    ).toHaveAttribute('aria-expanded', 'false');
+
+    // Reopen and close via backdrop click.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Open navigation menu' }),
+    );
+    const backdrop = container.querySelector('[aria-hidden="true"].fixed');
+    expect(backdrop).not.toBeNull();
+    fireEvent.click(backdrop!);
+    expect(
+      screen.getByRole('button', { name: 'Open navigation menu' }),
+    ).toHaveAttribute('aria-expanded', 'false');
+
+    // Reopen and close via nav link click.
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Open navigation menu' }),
+    );
+    fireEvent.click(screen.getByRole('link', { name: /batches/i }));
+    expect(
+      screen.getByRole('button', { name: 'Open navigation menu' }),
+    ).toHaveAttribute('aria-expanded', 'false');
   });
 });

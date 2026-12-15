@@ -11,8 +11,10 @@ export function localTimeZone(): string {
 }
 
 /**
- * Format an RFC 3339 instant in the given timezone. Invalid instants and
- * unknown timezone names return the raw input for verification.
+ * Format an RFC 3339 instant in the given timezone. Uses the Solar Hijri
+ * (`persian`) calendar explicitly for Persian locales and Gregorian for
+ * English. Invalid instants and unknown timezone names return the raw input
+ * for verification.
  */
 export function formatTimestamp(
   utcIso: string,
@@ -23,6 +25,7 @@ export function formatTimestamp(
   if (Number.isNaN(instant.getTime())) return utcIso;
   try {
     return new Intl.DateTimeFormat(locale, {
+      calendar: locale.startsWith('fa') ? 'persian' : 'gregory',
       timeZone,
       year: 'numeric',
       month: 'short',

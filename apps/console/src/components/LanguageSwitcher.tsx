@@ -1,22 +1,27 @@
+import { Languages } from 'lucide-react';
 import { useId } from 'react';
 import { useLanguage } from '../i18n/LanguageContext.js';
 import { isLanguage } from '../i18n/language.js';
 
 const SELECT_CLASS =
-  'h-8 rounded-md border border-border bg-card px-2 text-xs text-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'h-8 cursor-pointer rounded-lg border border-border bg-surface-elevated pe-2 ps-7 text-xs font-medium text-foreground shadow-2xs outline-none transition-colors hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring';
 
 /**
- * Accessible language switcher. The label is visible to assistive technology
- * and the option text keeps the language names in their own script. Selecting
- * a language updates `<html lang dir>`, the layout direction and the persisted
- * local choice through the provider.
+ * Accessible language switcher. Keeps a native `<select>` for full keyboard
+ * and screen-reader parity while updating `<html lang dir>` and persistence.
  */
 export function LanguageSwitcher() {
   const { language, setLanguage, t } = useLanguage();
   const id = useId();
 
   return (
-    <div className="flex items-center">
+    <div className="relative flex items-center">
+      <Languages
+        width={14}
+        height={14}
+        aria-hidden="true"
+        className="pointer-events-none absolute start-2 text-muted-foreground"
+      />
       <label htmlFor={id} className="sr-only">
         {t('language.label')}
       </label>

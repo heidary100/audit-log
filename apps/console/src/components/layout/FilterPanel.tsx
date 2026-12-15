@@ -1,3 +1,4 @@
+import { SlidersHorizontal } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from '../../i18n/LanguageContext.js';
 import { Button } from '../ui/Button.js';
@@ -37,7 +38,8 @@ export function FilterPanel({ isDesktop, children }: FilterPanelProps) {
         aria-controls={panelId}
         onClick={() => setOpen((current) => !current)}
       >
-        {t('filters.open')}
+        <SlidersHorizontal width={14} height={14} aria-hidden="true" />
+        <span>{t('filters.open')}</span>
       </Button>
       <div
         id={panelId}
@@ -52,7 +54,7 @@ export function FilterPanel({ isDesktop, children }: FilterPanelProps) {
             document.getElementById(triggerId)?.focus();
           }
         }}
-        className="mt-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="mt-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {children}
       </div>

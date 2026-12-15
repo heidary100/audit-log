@@ -1,6 +1,6 @@
+import { Moon, Sun } from 'lucide-react';
 import { useTranslation } from '../i18n/LanguageContext.js';
 import { useTheme } from '../theme/ThemeContext.js';
-import { MoonIcon, SunIcon } from './icons.js';
 import { Button } from './ui/Button.js';
 
 export function ThemeToggle() {
@@ -17,7 +17,7 @@ export function ThemeToggle() {
       aria-label={label}
       title={label}
     >
-      {isDark ? <SunIcon /> : <MoonIcon />}
+      {isDark ? <Sun width={18} height={18} aria-hidden="true" /> : <Moon width={18} height={18} aria-hidden="true" />}
     </Button>
   );
 }
