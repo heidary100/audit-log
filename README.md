@@ -702,6 +702,7 @@ docker compose --env-file .env --env-file .env.operator -f infra/docker-compose.
 
 | Document | Purpose |
 |---|---|
+| [`docs/deployment/staging-pilot-log.md`](docs/deployment/staging-pilot-log.md) | Live secret-free execution log of completed & remaining staging pilot steps |
 | [`docs/deployment/v0.1-pilot-release-readiness.md`](docs/deployment/v0.1-pilot-release-readiness.md) | v0.1 release-readiness snapshot & local verification summary |
 | [`docs/deployment/devops-handoff.md`](docs/deployment/devops-handoff.md) | Verifier/consumer filesystem, UID/GID, and attestation runtime handoff |
 | [`docs/deployment/database-migrations.md`](docs/deployment/database-migrations.md) | Role separation, pre/post migration checks, drift & restore boundaries |
