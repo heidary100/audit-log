@@ -86,6 +86,4 @@ COPY apps/console/server.mjs ./server.mjs
 
 USER 10004:10000
 
-EXPOSE 8080
-
 CMD ["node", "server.mjs"]

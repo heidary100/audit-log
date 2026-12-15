@@ -39,9 +39,11 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 
 # Compile the API (`dist/`) and the scripts + src runtime (`dist-runtime/`).
-RUN DATABASE_URL='postgresql://audit_app:build_only_placeholder@127.0.0.1:5432/audit_logs?schema=public' \
+# Passwordless build-stage-only URL satisfies `prisma generate` without any
+# `user:password@` pattern that would trigger gitleaks/semgrep.
+RUN DATABASE_URL='postgresql://localhost:5432/prisma_generate' \
         pnpm -C apps/api build \
-    && DATABASE_URL='postgresql://audit_app:build_only_placeholder@127.0.0.1:5432/audit_logs?schema=public' \
+    && DATABASE_URL='postgresql://localhost:5432/prisma_generate' \
         pnpm -C apps/api build:runtime \
     && test -f apps/api/dist/main.js \
     && test -f apps/api/dist-runtime/scripts/consumer.js \
@@ -95,7 +97,6 @@ FROM runtime AS api
 ENV HOST=0.0.0.0 \
     PORT=3100
 USER 10001:10000
-EXPOSE 3100
 CMD ["node", "apps/api/dist/main.js"]
 
 # Consumer: compiled gated ingestion consumer, non-root. The authoritative
@@ -104,7 +105,6 @@ FROM runtime AS consumer
 ENV CONSUMER_METRICS_HOST=0.0.0.0 \
     CONSUMER_METRICS_PORT=3101
 USER 10002:10000
-EXPOSE 3101
 CMD ["node", "apps/api/dist-runtime/scripts/consumer.js"]
 
 # Verifier: compiled verifier runtime, non-root. It binds loopback only and
