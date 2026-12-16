@@ -433,6 +433,54 @@ describe('validateEnv', () => {
         })['DATABASE_URL'],
       ).toBe('postgres://audit_app:p@127.0.0.1:5433/audit_logs');
     });
+
+    it('supports an explicit non-privileged DATABASE_RUNTIME_USER matching DATABASE_URL', () => {
+      const env = validateEnv({
+        ...fullConfig(),
+        DATABASE_RUNTIME_USER: 'centeralize_admin_logs',
+        DATABASE_URL: 'postgresql://centeralize_admin_logs:p@127.0.0.1:5433/centeralize_admin_logs',
+      });
+      expect(env.DATABASE_RUNTIME_USER).toBe('centeralize_admin_logs');
+      expect(env.DATABASE_URL).toBe(
+        'postgresql://centeralize_admin_logs:p@127.0.0.1:5433/centeralize_admin_logs',
+      );
+    });
+
+    it('rejects non-string, invalid, and privileged DATABASE_RUNTIME_USER values', () => {
+      expect(() =>
+        validateEnv({
+          ...fullConfig(),
+          DATABASE_RUNTIME_USER: 123,
+        }),
+      ).toThrow(/DATABASE_RUNTIME_USER must be a string/);
+
+      expect(() =>
+        validateEnv({
+          ...fullConfig(),
+          DATABASE_RUNTIME_USER: 'bad user!',
+        }),
+      ).toThrow(/DATABASE_RUNTIME_USER must be a valid PostgreSQL role identifier/);
+
+      for (const forbidden of ['postgres', 'ROOT', 'admin', 'superuser', 'audit_migrator', 'audit_bootstrap']) {
+        expect(() =>
+          validateEnv({
+            ...fullConfig(),
+            DATABASE_RUNTIME_USER: forbidden,
+            DATABASE_URL: `postgresql://${forbidden}:p@127.0.0.1:5433/audit_logs`,
+          }),
+        ).toThrow(/DATABASE_RUNTIME_USER must not be a privileged or migration role/);
+      }
+    });
+
+    it('rejects DATABASE_URL mismatching an explicit DATABASE_RUNTIME_USER', () => {
+      expect(() =>
+        validateEnv({
+          ...fullConfig(),
+          DATABASE_RUNTIME_USER: 'centeralize_admin_logs',
+          DATABASE_URL: 'postgresql://audit_app:p@127.0.0.1:5433/centeralize_admin_logs',
+        }),
+      ).toThrow(/DATABASE_URL must authenticate as exactly centeralize_admin_logs/);
+    });
   });
 
   describe('AMQP_CONSUMER_URL runtime identity', () => {

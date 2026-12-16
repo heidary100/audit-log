@@ -1,6 +1,14 @@
 import { createSecretKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  chownSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -1189,6 +1197,9 @@ describe('key loading and rotation', () => {
       mode: 0o600,
     });
     const uid = process.getuid();
+    if (uid === 0) {
+      chownSync(directory, 65534, 65534);
+    }
     Object.defineProperty(process, 'getuid', {
       value: () => uid + 1,
       configurable: true,

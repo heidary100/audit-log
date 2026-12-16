@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assertRuntimeTransactionTimeout,
   assertVisibilityHorizon,
+  buildPgRuntimeTimeoutOptions,
   deriveTransactionTimeoutSetting,
   parseServerVersionNum,
   parseTransactionTimeoutSetting,
@@ -20,6 +21,18 @@ describe('deriveTransactionTimeoutSetting', () => {
 
   it.each([0, -1, 1.5])('rejects %s', (value) => {
     expect(() => deriveTransactionTimeoutSetting(value)).toThrow(/positive integer/);
+  });
+});
+
+describe('buildPgRuntimeTimeoutOptions', () => {
+  it('builds statement and idle-in-transaction session timeout flags', () => {
+    expect(buildPgRuntimeTimeoutOptions(25_000)).toBe(
+      '-c statement_timeout=25000ms -c idle_in_transaction_session_timeout=25000ms',
+    );
+  });
+
+  it('rejects non-positive timeouts', () => {
+    expect(() => buildPgRuntimeTimeoutOptions(0)).toThrow(/positive integer/);
   });
 });
 

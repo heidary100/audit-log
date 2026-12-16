@@ -39,6 +39,16 @@ export function deriveTransactionTimeoutSetting(timeoutMs: number): string {
 }
 
 /**
+ * Build PostgreSQL connection `options` so every pooled session enforces
+ * bounded `statement_timeout` and `idle_in_transaction_session_timeout`
+ * without requiring role-level `ALTER ROLE` settings on PostgreSQL 16.
+ */
+export function buildPgRuntimeTimeoutOptions(timeoutMs: number): string {
+  const setting = deriveTransactionTimeoutSetting(timeoutMs);
+  return `-c statement_timeout=${setting} -c idle_in_transaction_session_timeout=${setting}`;
+}
+
+/**
  * The visibility lag must be a positive integer whose duration strictly
  * exceeds the maximum ingestion transaction duration. Equality is unsafe.
  */

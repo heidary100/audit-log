@@ -5,7 +5,10 @@ import { PgPoolService } from './pg-pool.service.js';
 import { PrismaService } from './prisma.service.js';
 
 function configService(url: string): ConfigService<AppEnv, true> {
-  return new ConfigService<AppEnv, true>({ DATABASE_URL: url } as unknown as AppEnv);
+  return new ConfigService<AppEnv, true>({
+    DATABASE_URL: url,
+    INGEST_TRANSACTION_TIMEOUT_MS: 25_000,
+  } as unknown as AppEnv);
 }
 
 function poolService(): PgPoolService {

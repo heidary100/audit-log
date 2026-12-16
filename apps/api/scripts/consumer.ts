@@ -12,7 +12,10 @@ import { stripConsumerOperatorEnvironment } from '../src/broker/policy-startup.j
 import { SystemClock, SystemSleeper } from '../src/common/clock.js';
 import { validateConsumerEnv } from '../src/config/env.validation.js';
 import { resolveApplicationRoot } from '../src/config/paths.js';
-import { assertRuntimeTransactionTimeout } from '../src/config/transaction-timeout.js';
+import {
+  assertRuntimeTransactionTimeout,
+  buildPgRuntimeTimeoutOptions,
+} from '../src/config/transaction-timeout.js';
 import {
   createConsumerHealthServer,
   type ConsumerHealthServer,
@@ -51,7 +54,10 @@ stripConsumerOperatorEnvironment(process.env);
 async function main(): Promise<void> {
   const runtime = validateConsumerEnv(process.env);
   const repositoryRoot = applicationRoot;
-  const pool = new Pool({ connectionString: runtime.DATABASE_URL });
+  const pool = new Pool({
+    connectionString: runtime.DATABASE_URL,
+    options: buildPgRuntimeTimeoutOptions(runtime.INGEST_TRANSACTION_TIMEOUT_MS),
+  });
   const db = pool as unknown as Queryable;
   let poolClosed = false;
   let reseedTimer: ReturnType<typeof setInterval> | undefined;

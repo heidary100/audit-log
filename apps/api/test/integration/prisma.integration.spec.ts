@@ -14,6 +14,7 @@ describe.skipIf(!enabled)('shared pg pool + Prisma adapter', () => {
   beforeAll(() => {
     const config = new ConfigService<AppEnv, true>({
       DATABASE_URL: appUrl as string,
+      INGEST_TRANSACTION_TIMEOUT_MS: 25_000,
     } as unknown as AppEnv);
     pool = new PgPoolService(config);
     prisma = new PrismaService(pool);

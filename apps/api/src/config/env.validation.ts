@@ -107,6 +107,15 @@ export const RUNTIME_OPERATOR_ONLY_KEYS = [
 ] as const;
 
 export const RUNTIME_DATABASE_USER = 'audit_app';
+const DATABASE_RUNTIME_USER_PATTERN = /^[a-z_][a-z0-9_-]{0,62}$/i;
+const FORBIDDEN_DATABASE_RUNTIME_USERS = new Set([
+  'postgres',
+  'root',
+  'admin',
+  'superuser',
+  'audit_migrator',
+  'audit_bootstrap',
+]);
 export const RUNTIME_AMQP_CONSUMER_USER = 'audit-consumer-dev';
 export const MAX_EVENT_PAYLOAD_BYTES_LIMIT = 65_536;
 export const MAX_EVENT_JSON_DEPTH_LIMIT = 32;
@@ -117,6 +126,7 @@ export interface AppEnv {
   HOST: BindHost;
   NODE_ENV: NodeEnv;
   DEPLOYMENT_ENVIRONMENT: DeploymentEnvironment;
+  DATABASE_RUNTIME_USER: string;
   DATABASE_URL: string;
 
   AMQP_CONSUMER_USER: string;
@@ -194,6 +204,7 @@ export type CommonRuntimeEnv = Pick<
   AppEnv,
   | 'NODE_ENV'
   | 'DEPLOYMENT_ENVIRONMENT'
+  | 'DATABASE_RUNTIME_USER'
   | 'DATABASE_URL'
   | 'INGEST_VISIBILITY_LAG_SECONDS'
   | 'INGEST_TRANSACTION_TIMEOUT_MS'
@@ -654,17 +665,41 @@ function parseNodeEnv(config: Record<string, unknown>): NodeEnv {
   );
 }
 
+function parseDatabaseRuntimeUser(config: Record<string, unknown>): string {
+  const raw = config['DATABASE_RUNTIME_USER'];
+  if (raw === undefined || raw === '') {
+    return RUNTIME_DATABASE_USER;
+  }
+  if (typeof raw !== 'string') {
+    throw new Error('Invalid environment: DATABASE_RUNTIME_USER must be a string');
+  }
+  const value = raw.trim();
+  if (!DATABASE_RUNTIME_USER_PATTERN.test(value)) {
+    throw new Error(
+      'Invalid environment: DATABASE_RUNTIME_USER must be a valid PostgreSQL role identifier',
+    );
+  }
+  if (FORBIDDEN_DATABASE_RUNTIME_USERS.has(value.toLowerCase())) {
+    throw new Error(
+      `Invalid environment: DATABASE_RUNTIME_USER must not be a privileged or migration role (${value})`,
+    );
+  }
+  return value;
+}
+
 function parseCommonFields(
   config: Record<string, unknown>,
   nodeEnv: NodeEnv,
 ): CommonRuntimeEnv {
+  const databaseRuntimeUser = parseDatabaseRuntimeUser(config);
   return {
     NODE_ENV: nodeEnv,
     DEPLOYMENT_ENVIRONMENT: parseDeploymentEnvironment(config, nodeEnv),
+    DATABASE_RUNTIME_USER: databaseRuntimeUser,
     DATABASE_URL: parseUrlWithIdentity(
       config,
       'DATABASE_URL',
-      RUNTIME_DATABASE_USER,
+      databaseRuntimeUser,
       ['postgresql:', 'postgres:'],
     ),
     INGEST_VISIBILITY_LAG_SECONDS: parseInteger(
