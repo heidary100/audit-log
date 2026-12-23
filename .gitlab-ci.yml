@@ -1,4 +1,0 @@
-include:
-  - project: 'platform/deploy-templates'
-    ref: v1.3.0
-    file: '/deployments/centeralize-admin-logs.yml'

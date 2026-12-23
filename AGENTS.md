@@ -84,27 +84,19 @@ relax these rules.
   explicitly approves the checkpoint, and only through the OpenCode `ask`
   permission prompt. Backend-builder, frontend-builder, qa-reviewer and
   security-reviewer MUST NOT stage or commit.
-- Every new commit subject MUST contain a valid Jira issue key in this
-  conventional form: `<type>(<JIRA-KEY>): <imperative summary>`.
-  Examples: `feat(AUDIT-REF): establish audit service foundation`,
-  `fix(AUDIT-REF): prevent duplicate rejection persistence`.
-- Derive the ticket from the branch name when it follows the established Jira
-  convention (`master` → `AUDIT-REF`). For the current
-  branch, use `AUDIT-REF`. If no ticket is unambiguous, ask the owner before
-  committing.
-- Do not rewrite historical commits to add Jira references. Do not commit
-  unrelated changes under the current ticket.
-- The `.githooks/commit-msg` hook validates the subject. Activate it once with
-  `git config core.hooksPath .githooks` when no other custom hooks path is in
-  use.
+- Every new commit subject follows Conventional Commits:
+  `<type>: <imperative summary>` (or `<type>(<scope>): <imperative summary>`).
+  Examples: `feat: establish audit service foundation`,
+  `fix: prevent duplicate rejection persistence`.
+- Do not commit unrelated changes together.
 
 ## 6. Infrastructure isolation
 
 - Use only the project's own Docker Compose infrastructure: PostgreSQL on
   `127.0.0.1:5433`, RabbitMQ on `127.0.0.1:5672`/`15672`, API on
   `127.0.0.1:3100`.
-- The `other-*` containers (ports 5432/6379/3000/3002/5173) belong to another
-  system. Never stop, reuse or modify them; never use their databases.
+- Never stop, reuse, or modify unrelated containers or databases running on
+  the host machine.
 - Never delete volumes or databases without explicit owner approval. No
   production deployment.
 

@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, Lint, Contracts & Tests
+    runs-on: ubuntu-latest
+    env:
+      DO_NOT_TRACK: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Enable Corepack & pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm -C apps/api prisma:generate
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Validate canonical contracts
+        run: pnpm contract
+
+      - name: Run unit tests with coverage
+        run: pnpm test:coverage
+
+      - name: Test console production server
+        run: pnpm -C apps/console test:server
+
+      - name: Build API and runtime scripts
+        run: pnpm -C apps/api build && pnpm -C apps/api build:runtime
+
+      - name: Build console (production target)
+        env:
+          VITE_KEYCLOAK_URL: https://auth.example.com
+          VITE_KEYCLOAK_REALM: audit
+          VITE_KEYCLOAK_CLIENT_ID: audit-console
+          VITE_API_BASE_URL: ""
+          VITE_AUTH_DISABLED: "false"
+        run: pnpm -C apps/console build

@@ -18,8 +18,7 @@
 # guard in src/lib/config.ts rejects those at runtime).
 FROM node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20 AS base
 
-ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
-    COREPACK_NPM_REGISTRY=https://registry.npmjs.org/
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -40,7 +39,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/console/package.json ./apps/console/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
-RUN pnpm install --frozen-lockfile --registry=https://registry.npmjs.org/
+RUN pnpm install --frozen-lockfile
 
 COPY . .
 

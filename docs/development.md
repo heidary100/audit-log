@@ -8,24 +8,13 @@
 
 ## 1. Repository conventions
 
-- **Branching (state verified 2026-12-06):**
-  - The documentation work lives on `master`, which
-    tracks a remote branch of the same name.
-  - Local `develop` and `master` point at the initial commit and have no
-    upstream.
+- **Branching:**
+  - Active development lives on `master`.
   - No branch is created, deleted or switched without the repository
     owner's approval.
-- **Commits and pushes:** nothing is committed or pushed without explicit
-  approval from the repository owner. When the owner authorizes a checkpoint,
-  use the Jira conventional subject
-  `<type>(<JIRA-KEY>): <imperative summary>` — for example
-  `feat(AUDIT-REF): establish audit service foundation`. Derive the ticket from
-  the branch convention (`feature/AUDIT-…` → `AUDIT-REF`); if no ticket is
-  unambiguous, ask the owner. Do not rewrite historical commits to add Jira
-  references.
-  - One-time hook activation (only when no existing custom `core.hooksPath`):
-    `git config core.hooksPath .githooks`
-  - The `.githooks/commit-msg` hook rejects a subject without a valid Jira key.
+- **Commits and pushes:** use Conventional Commits
+  (`<type>: <imperative summary>` or `<type>(<scope>): <imperative summary>`),
+  for example `feat: establish audit service foundation`.
 - **Approval workflow:** the repository owner reviews and approves all
   implementation decisions. Documents mark their status with the
   [status vocabulary](README.md#status-vocabulary) (`[CONFIRMED]`,

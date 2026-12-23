@@ -105,16 +105,11 @@ Working rules:
   implementation without review.
 - Never push, reset, rebase, switch branches, create branches or worktrees,
   amend history, tag, stash or clean. Staging and committing are allowed only
-  after explicit owner approval and through the OpenCode `ask` permission
-  prompt; use the Jira ticket from the branch in this subject format:
-  `<type>(<JIRA-KEY>): <imperative summary>` (current branch:
-  `feat(AUDIT-REF): …`). If no ticket is unambiguous, ask the owner first.
-  The `.githooks/commit-msg` hook enforces the Jira key; never rewrite
-  historical commits or commit unrelated changes under the current ticket.
-- Never touch the unrelated unrelated local containers (other-*) on ports
-  5432/6379/3000/3002/5173. Use the project's own Docker Compose
-  infrastructure on the documented non-conflicting ports. Never delete
-  volumes or databases.
+  after explicit owner approval and using Conventional Commits
+  (`<type>: <imperative summary>` or `<type>(<scope>): <imperative summary>`).
+- Never stop, reuse, or modify unrelated containers or databases running on
+  the host machine. Use the project's own Docker Compose infrastructure on the
+  documented non-conflicting ports. Never delete volumes or databases.
 - Never invent organizational decisions. Follow the decision register
   (`docs/decision-register.md`); report alternatives with a recommendation
   when a decision is missing.

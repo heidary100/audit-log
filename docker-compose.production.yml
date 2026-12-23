@@ -1,5 +1,5 @@
 # =============================================================================
-# Admin Audit Logging Service — Production/Staging Compose Contract (AUDIT-REF)
+# Admin Audit Logging Service — Production/Staging Compose Contract
 # =============================================================================
 # Four independent non-root workloads on the DevOps-owned external
 # `audit_network`, plus a one-shot migration profile:
