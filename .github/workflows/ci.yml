@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DO_NOT_TRACK: "1"
+      DATABASE_URL: postgresql://localhost:5432/prisma_generate
 
     steps:
       - name: Checkout repository
